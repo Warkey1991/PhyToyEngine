@@ -97,7 +97,7 @@ assert all(not os.environ.get(k) for k in ['PHYTOY_KEYSTORE','PHYTOY_STORE_PASSW
 assert len(a.expected_cert_sha256)==64
 if os.environ.get('PKG_FIXTURE_AUDIT_FAIL'):
     print('fixture audit rejected');sys.exit(1)
-result={'status':'passed','store_ready':a.store_ready,'aab':{'manifest':{'version_name':'fixture','version_code':7}}}
+result={'status':'passed','store_ready':a.store_ready,'aab':{'manifest':{'application_id':a.expected_application_id,'version_name':'fixture','version_code':7}}}
 out=Path(a.output);out.parent.mkdir(parents=True,exist_ok=True)
 out.write_text(json.dumps(result))
 ''')
@@ -143,6 +143,27 @@ out.write_text(json.dumps(result))
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("fixture audit rejected", result.stdout)
         self.assertFalse((self.root / "release-artifacts/packages").exists())
+
+    def test_lower_version_is_rejected_even_with_custom_output(self):
+        prior = self.root / "release-artifacts/packages/play/previous-8-candidate"
+        prior.mkdir(parents=True)
+        (prior / "packaging-audit.json").write_text(json.dumps({
+            "aab": {"manifest": {"application_id": "com.ycolor.team.phytoy.camera.android.gpapp", "version_code": 8}}
+        }))
+        output = self.root / "custom-output"
+        result = self.run_gradle("packagePlay", f"-PpackageOutputDir={output}")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Refusing versionCode 7 below archived 8", result.stdout)
+        self.assertFalse(output.exists())
+
+    def test_unrelated_application_archive_does_not_block(self):
+        prior = self.root / "release-artifacts/packages/play/another-app-999-candidate"
+        prior.mkdir(parents=True)
+        (prior / "packaging-audit.json").write_text(json.dumps({
+            "aab": {"manifest": {"application_id": "com.other.app", "version_code": 999}}
+        }))
+        result = self.run_gradle("packagePlay")
+        self.assertEqual(result.returncode, 0, result.stdout[-6000:])
 
     def test_incomplete_environment_is_rejected(self):
         result = self.run_gradle("packagePlay", env={"PHYTOY_KEY_ALIAS": "incomplete"})

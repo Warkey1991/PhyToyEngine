@@ -4,6 +4,33 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PreviewPerformancePolicyTest {
+    @Test fun virtualSensorSharesOneGridWithoutUpsamplingEitherReader() {
+        val target = PreviewSize(960, 720)
+        val large = PreviewSize(2048, 1536)
+        assertEquals(target, target.fitSensorGrid(PreviewSize(1440, 1080), large))
+        assertEquals(PreviewSize(640, 480), target.fitSensorGrid(large, PreviewSize(640, 480)))
+        assertEquals(PreviewSize(720, 540), target.fitSensorGrid(PreviewSize(960, 540), large))
+        assertEquals(PreviewSize(632, 474), target.fitSensorGrid(PreviewSize(639, 479), large))
+    }
+
+    @Test fun sensorFitsMixedPreviewAndStillFormatsOnEvenBayerBoundaries() {
+        val target = PreviewSize(960, 720)
+        val streams = listOf(
+            PreviewSize(320, 240), PreviewSize(640, 480), PreviewSize(720, 480),
+            PreviewSize(960, 540), target, PreviewSize(1024, 768), PreviewSize(1280, 720),
+            PreviewSize(1280, 960), PreviewSize(1440, 1080), PreviewSize(1920, 1080),
+            PreviewSize(2048, 1536), PreviewSize(4032, 3024),
+        )
+        for (preview in streams) for (still in streams) {
+            val grid = target.fitSensorGrid(preview, still)
+            assertEquals(grid.width * 3, grid.height * 4)
+            assertTrue(grid.width % 2 == 0 && grid.height % 2 == 0)
+            assertTrue(grid.width in 1..minOf(target.width, preview.width, still.width))
+            assertTrue(grid.height in 1..minOf(target.height, preview.height, still.height))
+            assertEquals(grid, target.fitSensorGrid(still, preview))
+        }
+    }
+
     private val samsungSizes = listOf(
         PreviewSize(1920, 1440), PreviewSize(1440, 1080),
         PreviewSize(960, 720), PreviewSize(640, 480),
@@ -65,16 +92,32 @@ class PreviewPerformancePolicyTest {
         ))
     }
 
-    @Test fun slowPreviewReducesCadenceWithoutLosingDetail() {
+    @Test fun slowPreviewStepsDownTierAfterSustainedHighLatency() {
         val policy = PreviewPerformancePolicy()
         policy.startSession(0)
         for (step in 1..5) policy.observe(step * 500L, step * 3L, 202_000L, 0)
         assertEquals(30, policy.frameRateBudget)
-        policy.observe(3_000L, 18L, 202_000L, 0)
+        assertEquals(PreviewQualityTier.HIGH, policy.tier)
+        // First slow evaluation lowers cadence but holds HIGH tier.
+        assertFalse(policy.observe(3_000L, 18L, 202_000L, 0))
         assertEquals(5, policy.frameRateBudget)
-        for (step in 7..100) policy.observe(step * 500L, step * 3L, 202_000L, 0)
-        assertEquals(PreviewSize(1440, 1080), selectPreviewSize(samsungSizes, 4.0 / 3, policy.tier))
-        assertEquals(5, policy.frameRateBudget)
+        assertEquals(PreviewQualityTier.HIGH, policy.tier)
+        // Sustained slow evaluations step down HIGH -> MEDIUM -> LOW.
+        assertFalse(policy.observe(4_000L, 21L, 202_000L, 0))
+        assertTrue(policy.observe(5_000L, 24L, 202_000L, 0))
+        assertEquals(PreviewQualityTier.MEDIUM, policy.tier)
+        assertEquals(PreviewSize(960, 720), selectPreviewSize(samsungSizes, 4.0 / 3, policy.tier))
+        policy.startSession(6_000L)
+        for (step in 1..12) policy.observe(6_000L + step * 500L, step * 3L, 150_000L, 0)
+        assertEquals(PreviewQualityTier.LOW, policy.tier)
+        assertEquals(PreviewSize(640, 480), selectPreviewSize(samsungSizes, 4.0 / 3, policy.tier))
+    }
+
+    @Test fun forceLowTierSelectsVgaStream() {
+        val policy = PreviewPerformancePolicy()
+        policy.forceLowTier()
+        assertEquals(PreviewQualityTier.LOW, policy.tier)
+        assertEquals(PreviewSize(640, 480), selectPreviewSize(samsungSizes, 4.0 / 3, policy.tier))
     }
 
     @Test fun fastPreviewAndRepeatedSnapshotsDoNotLowerCadence() {

@@ -83,5 +83,22 @@
     <string name="status_failure">%1$s: %2$s</string>
     <string name="verification_yes">YES</string>
     <string name="verification_waiting">waiting</string>
+    <string name="toy_iso_100" translatable="false">ISO 100</string>
+    <string name="toy_iso_800" translatable="false">ISO 800</string>
+    <string name="toy_focus_auto" translatable="false">AF</string>
+    <string name="toy_focus_distant" translatable="false">1m–∞</string>
+    <string name="toy_focus_macro" translatable="false">4cm</string>
+    <string name="toy_video_8mm" translatable="false">8mm</string>
+    <string name="toy_video_recording" translatable="false">● %1$02d:%2$02d</string>
+    <string name="toy_video_saved" translatable="false">8mm · %1$ds MP4</string>
+    <string name="style_agfa_505" translatable="false">AGFA 505</string>
+    <string name="style_agfa_505_description" translatable="false">2009 pastel compact · soft tone</string>
+    <string name="style_pieni_8" translatable="false">PIENI 8</string>
+    <string name="style_pieni_8_description" translatable="false">1.2MP 8mm · warm mini toy</string>
+    <string name="style_ccd_2003" translatable="false">CCD 2003</string>
+    <string name="style_ccd_2003_description" translatable="false">Y2K digicam · cool flash tone</string>
+    <string name="style_classic_nc" translatable="false">CLASSIC NC</string>
+    <string name="style_classic_nc_description" translatable="false">Negative film · rich green tone</string>
+    <string name="toy_import" translatable="false">IMPORT</string>
     <string name="metrics_format">frames received/rendered: %1$d / %2$d\ndropped/errors: %3$d / %4$d\nthermal skipped/engine/status/camera FPS: %5$d / %6$d / %7$d / %8$s\nlast/max latency: %9$.2f / %10$.2f ms\nrolling P50/P95: %11$.2f / %12$.2f ms\nsubmits/imports/zero-copy: %13$d / %14$d / %15$d\npresented/recreates/output: %16$d / %17$d / %18$d×%19$d\nAImage/AHB format/usage: %20$d / %21$d / 0x%22$x\nVulkan allocations/memory: %23$d / %24$.1f MiB\nSynthetic Alpha live preview: %25$s</string>
 </resources>

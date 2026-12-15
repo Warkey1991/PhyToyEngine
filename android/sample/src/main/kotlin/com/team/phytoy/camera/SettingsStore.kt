@@ -9,6 +9,25 @@ internal enum class PhotoQuality(val maxPixels: Long, val titleRes: Int) {
     COMPACT(3_200_000L, R.string.settings_quality_compact),
 }
 
+internal enum class DateStampMode(val yearOverride: Int?) {
+    OFF(null),
+    TODAY(null),
+    Y1998(1998),
+    Y2006(2006),
+    Y2009(2009);
+
+    fun next(): DateStampMode = entries[(ordinal + 1) % entries.size]
+}
+
+internal enum class RetroFrameMode {
+    NONE,
+    FILM_35MM,
+    POLAROID,
+    CCD_VIEWFINDER;
+
+    fun next(): RetroFrameMode = entries[(ordinal + 1) % entries.size]
+}
+
 internal data class SettingsSnapshot(
     val defaultStyle: CameraStyle = CameraStyle.HARINEZUMI_2PP,
     val rememberLastStyle: Boolean = true,
@@ -17,6 +36,11 @@ internal data class SettingsSnapshot(
     val soundEnabled: Boolean = true,
     val hapticsEnabled: Boolean = true,
     val reviewAfterCapture: Boolean = true,
+    val dateStampMode: DateStampMode = DateStampMode.TODAY,
+    val keepOriginal: Boolean = false,
+    val retroFrameMode: RetroFrameMode = RetroFrameMode.NONE,
+    val lightLeakEnabled: Boolean = false,
+    val lofiAudioEnabled: Boolean = true,
 )
 
 /** User-controlled preferences only. Existing capture/gallery state is kept separately. */
@@ -37,6 +61,15 @@ internal class SettingsStore(context: Context) {
         soundEnabled = preferences.getBoolean("sound_enabled", true),
         hapticsEnabled = preferences.getBoolean("haptics_enabled", true),
         reviewAfterCapture = preferences.getBoolean("review_after_capture", true),
+        dateStampMode = DateStampMode.entries.firstOrNull {
+            it.name == preferences.getString("date_stamp_mode", null)
+        } ?: DateStampMode.TODAY,
+        keepOriginal = preferences.getBoolean("keep_original", false),
+        retroFrameMode = RetroFrameMode.entries.firstOrNull {
+            it.name == preferences.getString("retro_frame_mode", null)
+        } ?: RetroFrameMode.NONE,
+        lightLeakEnabled = preferences.getBoolean("light_leak_enabled", false),
+        lofiAudioEnabled = preferences.getBoolean("lofi_audio_enabled", true),
     )
 
     fun update(settings: SettingsSnapshot) {
@@ -48,6 +81,11 @@ internal class SettingsStore(context: Context) {
             .putBoolean("sound_enabled", settings.soundEnabled)
             .putBoolean("haptics_enabled", settings.hapticsEnabled)
             .putBoolean("review_after_capture", settings.reviewAfterCapture)
+            .putString("date_stamp_mode", settings.dateStampMode.name)
+            .putBoolean("keep_original", settings.keepOriginal)
+            .putString("retro_frame_mode", settings.retroFrameMode.name)
+            .putBoolean("light_leak_enabled", settings.lightLeakEnabled)
+            .putBoolean("lofi_audio_enabled", settings.lofiAudioEnabled)
             .apply()
     }
 

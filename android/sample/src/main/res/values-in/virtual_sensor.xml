@@ -1,0 +1,5 @@
+<resources>
+    <string name="virtual_sensor">Sensor virtual</string>
+    <string name="sensor_iso_hint">ISO 100 lebih bersih · ISO 800 lebih banyak noise</string>
+    <string name="inspect_pixels">Lihat piksel</string>
+</resources>

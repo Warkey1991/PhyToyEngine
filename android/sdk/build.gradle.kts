@@ -13,11 +13,14 @@ android {
         externalNativeBuild {
             cmake {
                 cppFlags += listOf("-std=c++20", "-Wall", "-Wextra", "-Wpedantic")
-                arguments += listOf("-DANDROID_STL=c++_shared")
+                arguments += listOf(
+                    "-DANDROID_STL=c++_shared",
+                    "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON",
+                )
             }
         }
         ndk {
-            abiFilters += "arm64-v8a"
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
         }
     }
 
@@ -47,7 +50,5 @@ android {
     lint {
         abortOnError = true
         checkReleaseBuilds = true
-        // The release supports only the validated Vulkan arm64 runtime.
-        disable += "ChromeOsAbiSupport"
     }
 }

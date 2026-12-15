@@ -111,6 +111,12 @@ internal class ZoomablePhotoView(context: Context) : ImageView(context) {
         applyTransform()
     }
 
+    var inspectPixels = false
+
+    fun togglePixelZoom() {
+        if (zoom > 1.05f) resetZoom() else zoomTo(MAX_ZOOM)
+    }
+
     private fun zoomTo(relative: Float, focalX: Float = width / 2f, focalY: Float = height / 2f) {
         if (bitmapWidth <= 0 || width <= 0 || height <= 0) return
         val target = fitScale * relative.coerceIn(1f, MAX_ZOOM)
@@ -129,6 +135,10 @@ internal class ZoomablePhotoView(context: Context) : ImageView(context) {
         transform.setScale(scale, scale)
         transform.postTranslate(offsetX, offsetY)
         imageMatrix = transform
+        // Keep individual JPEG samples distinct when inspecting the virtual grid.
+        (drawable as? android.graphics.drawable.BitmapDrawable)?.setFilterBitmap(
+            !inspectPixels || zoom <= 1.05f || scale <= 1f,
+        )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             stateDescription = context.getString(R.string.photo_zoom_state, zoom)
         }

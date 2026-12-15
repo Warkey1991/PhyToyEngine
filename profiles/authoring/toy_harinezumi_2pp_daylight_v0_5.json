@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "kind": "toy",
+  "id": "phytoy.toy.harinezumi_2pp_daylight",
+  "version": "0.5.0",
+  "capture_medium_family": "digital_sensor_v1",
+  "provenance": {
+    "profile_type": "designed",
+    "calibration_status": "public_sample_approximation",
+    "target_name": "Digital Harinezumi 2++ daylight study v0.5",
+    "source": "Public owner photographs and shooting notes; https://hendigi.com/digital-harinezumi-2-double-plus/ ; https://hendigi.com/digital-harinezumi-again/",
+    "created_utc": "2026-12-10T00:00:00Z",
+    "license": "MIT",
+    "notes": [
+      "v0.5 imaging polish based on hendigi.com/digital-harinezumi-again/: richer painterly primary colors, slightly warmer nostalgic balance, deeper shadow toe, organic plastic-lens vignette and soft edge texture while preserving smooth saturated gradients.",
+      "All optical, matrix and electron-domain values are engineering hypotheses, not measured Harinezumi hardware specifications."
+    ]
+  },
+  "optics": {
+    "distortion": [0.007, -0.0025, 0, 0],
+    "ca_scale": [1.001, 1, 0.9992],
+    "vignette": [
+      [0.095, 0.022],
+      [0.10, 0.022],
+      [0.088, 0.025]
+    ],
+    "psf": {
+      "bases": [
+        [
+          [0.0, 0.0, 0.0, 0.0, 0.0],
+          [0.0, 0.0, 0.0, 0.0, 0.0],
+          [0.0, 0.0, 1.0, 0.0, 0.0],
+          [0.0, 0.0, 0.0, 0.0, 0.0],
+          [0.0, 0.0, 0.0, 0.0, 0.0]
+        ],
+        [
+          [0.003, 0.0133, 0.0219, 0.0133, 0.003],
+          [0.0133, 0.0596, 0.0983, 0.0596, 0.0133],
+          [0.0219, 0.0983, 0.1621, 0.0983, 0.0219],
+          [0.0133, 0.0596, 0.0983, 0.0596, 0.0133],
+          [0.003, 0.0133, 0.0219, 0.0133, 0.003]
+        ]
+      ],
+      "coefficients": [
+        [
+          [[0.28, 0.48, 0.28], [0.48, 0.72, 0.48], [0.28, 0.48, 0.28]],
+          [[0.28, 0.48, 0.28], [0.48, 0.72, 0.48], [0.28, 0.48, 0.28]],
+          [[0.28, 0.48, 0.28], [0.48, 0.72, 0.48], [0.28, 0.48, 0.28]]
+        ],
+        [
+          [[0.72, 0.52, 0.72], [0.52, 0.28, 0.52], [0.72, 0.52, 0.72]],
+          [[0.72, 0.52, 0.72], [0.52, 0.28, 0.52], [0.72, 0.52, 0.72]],
+          [[0.72, 0.52, 0.72], [0.52, 0.28, 0.52], [0.72, 0.52, 0.72]]
+        ]
+      ]
+    }
+  },
+  "sensor": {
+    "cfa": "RGGB",
+    "scene_to_sensor": [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+    "exposure_scale_e": 10200,
+    "full_well_e": 10000,
+    "conversion_gain_e_per_dn": 2.5,
+    "black_level_dn": 64,
+    "white_level_dn": 4095,
+    "adc_bits": 12,
+    "read_noise_e": 8.2,
+    "row_noise_e": 0.85,
+    "column_noise_e": 0.42,
+    "prnu_sigma": 0.0068,
+    "dsnu_e": 0.7,
+    "profile_seed": 220105
+  },
+  "isp": {
+    "white_balance": [1.022, 1.006, 0.992],
+    "sensor_to_rec2020": [
+      [1.28, -0.20, -0.08],
+      [-0.09, 1.21, -0.12],
+      [-0.075, 0.015, 1.06]
+    ],
+    "tone_curve": [
+      [0, 0],
+      [0.015, 0.005],
+      [0.055, 0.027],
+      [0.18, 0.155],
+      [0.4, 0.48],
+      [0.7, 0.88],
+      [0.88, 1],
+      [1.2, 1]
+    ],
+    "denoise_sigma": 0.36,
+    "sharpen_amount": 0.08,
+    "sharpen_radius": 0.7
+  },
+  "reference_sampling": {
+    "width": 1920,
+    "height": 1440
+  }
+}

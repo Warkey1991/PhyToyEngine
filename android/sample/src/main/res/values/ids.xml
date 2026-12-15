@@ -20,6 +20,10 @@
     <item name="camera_recovery" type="id" />
     <item name="style_dh_color" type="id" />
     <item name="style_dh_mono" type="id" />
+    <item name="style_agfa_505" type="id" />
+    <item name="style_pieni_8" type="id" />
+    <item name="style_ccd_2003" type="id" />
+    <item name="style_classic_nc" type="id" />
     <item name="style_digital" type="id" />
     <item name="style_plastic" type="id" />
     <item name="style_street" type="id" />

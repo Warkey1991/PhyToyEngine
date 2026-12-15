@@ -6,9 +6,12 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cerrno>
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <cstdio>
+#include <cinttypes>
 #include <dlfcn.h>
 #include <map>
 #include <stdexcept>
@@ -21,7 +24,7 @@
 #include <android/hardware_buffer.h>
 #include <android/log.h>
 #include <android/native_window.h>
-#include <sys/mman.h>
+#include <poll.h>
 #include <unistd.h>
 #define VK_USE_PLATFORM_ANDROID_KHR 1
 #include <vulkan/vulkan.h>
@@ -175,7 +178,7 @@ std::vector<float> ahb_normalization_parameters(
         0.06910822F, 0.91951916F, 0.01135960F,
         0.01639406F, 0.08801125F, 0.89538035F,
     };
-    std::vector<float> result(11U, 0.0F);
+    std::vector<float> result(13U, 0.0F);
     result[0] = static_cast<float>(width);
     result[1] = static_cast<float>(height);
     for (size_t row = 0U; row < 3U; ++row) {
@@ -393,12 +396,15 @@ struct VulkanBackend::Impl {
     VkDescriptorPool presentation_descriptor_pool{VK_NULL_HANDLE};
     VkDescriptorSet presentation_descriptor_set{VK_NULL_HANDLE};
     VkSemaphore presentation_image_available{VK_NULL_HANDLE};
-    VkSemaphore presentation_render_finished{VK_NULL_HANDLE};
+    // Presentation is not covered by render_fence. Reacquiring a swapchain
+    // image is what makes its previous present-wait semaphore safe to reuse.
+    std::vector<VkSemaphore> presentation_render_finished;
     bool presentation_attachment_is_srgb{};
     bool swapchain_supported{};
     RenderResourceMode descriptor_resource_mode{RenderResourceMode::Production};
     bool ahb_import_supported{};
     bool external_semaphore_fd_supported{};
+    uint32_t max_storage_buffer_range{UINT32_MAX};
     uint32_t external_queue_family{VK_QUEUE_FAMILY_EXTERNAL};
     uint64_t resource_allocations{};
     uint64_t queue_submissions{};
@@ -428,9 +434,12 @@ struct VulkanBackend::Impl {
             ready = true;
         } catch (const std::exception& exception) {
             error = exception.what();
+            __android_log_print(ANDROID_LOG_ERROR, "PhyToyCamera2",
+                "Vulkan initialization failed: %s", error.c_str());
             destroy();
         } catch (...) {
             error = "unknown Vulkan initialization failure";
+            __android_log_print(ANDROID_LOG_ERROR, "PhyToyCamera2", "%s", error.c_str());
             destroy();
         }
     }
@@ -499,6 +508,16 @@ struct VulkanBackend::Impl {
 
         VkPhysicalDeviceProperties physical_properties{};
         vkGetPhysicalDeviceProperties(physical_device, &physical_properties);
+        if (physical_properties.limits.maxComputeSharedMemorySize < 12060U) {
+            throw std::runtime_error("Vulkan compute shared memory is below 12060 bytes");
+        }
+        if (physical_properties.limits.maxComputeWorkGroupInvocations < 64U) {
+            throw std::runtime_error("Vulkan compute workgroup invocations is below 64");
+        }
+        if (physical_properties.limits.maxPerStageDescriptorStorageBuffers < 1U) {
+            throw std::runtime_error("Vulkan device lacks per-stage storage buffer descriptors");
+        }
+        max_storage_buffer_range = physical_properties.limits.maxStorageBufferRange;
         timestamp_period = physical_properties.limits.timestampPeriod;
         if (!physical_properties.limits.timestampComputeAndGraphics) timestamp_valid_bits = 0U;
         VkPhysicalDeviceSamplerYcbcrConversionFeatures ycbcr_features{};
@@ -577,6 +596,36 @@ struct VulkanBackend::Impl {
             import_semaphore_fd = reinterpret_cast<PFN_vkImportSemaphoreFdKHR>(
                 vkGetDeviceProcAddr(device, "vkImportSemaphoreFdKHR"));
             if (import_semaphore_fd == nullptr) external_semaphore_fd_supported = false;
+        }
+
+        // A driver may advertise HOST_VISIBLE memory yet return a non-mapped
+        // pointer (observed on old Android Emulator gfxstream/SwiftShader).
+        // Validate that requirement before reporting the backend as available,
+        // opening Camera2 or compiling the camera pipelines. The temporary is
+        // destroyed here while its VkDevice is still alive, including on error.
+        {
+            const auto probe = create_buffer(sizeof(float));
+            // A non-null pointer alone does not prove a mapping exists. Check
+            // this process once at startup without touching the driver pointer.
+            FILE* maps = std::fopen("/proc/self/maps", "r");
+            if (maps != nullptr) {
+                const auto address = reinterpret_cast<uintptr_t>(probe.mapped);
+                char line[512], mode[5];
+                uintptr_t begin, end;
+                bool writable = false;
+                while (std::fgets(line, sizeof(line), maps)) {
+                    if (std::sscanf(line, "%" SCNxPTR "-%" SCNxPTR " %4s", &begin, &end, mode) == 3 &&
+                        begin <= address && address < end && end - address >= probe.size &&
+                        mode[0] == 'r' && mode[1] == 'w') {
+                        writable = true;
+                        break;
+                    }
+                }
+                std::fclose(maps);
+                if (!writable) throw std::runtime_error("Invalid Vulkan host memory mapping");
+            } else {
+                throw std::runtime_error("Unable to verify Vulkan host memory mapping");
+            }
         }
 
         std::array<VkDescriptorSetLayoutBinding, 4> bindings{};
@@ -754,6 +803,9 @@ struct VulkanBackend::Impl {
 
     void destroy_swapchain() noexcept {
         if (device != VK_NULL_HANDLE) {
+            for (VkSemaphore semaphore : presentation_render_finished) {
+                if (semaphore != VK_NULL_HANDLE) vkDestroySemaphore(device, semaphore, nullptr);
+            }
             for (VkFramebuffer framebuffer : swapchain_framebuffers) {
                 if (framebuffer != VK_NULL_HANDLE) vkDestroyFramebuffer(device, framebuffer, nullptr);
             }
@@ -778,6 +830,7 @@ struct VulkanBackend::Impl {
             if (swapchain != VK_NULL_HANDLE) vkDestroySwapchainKHR(device, swapchain, nullptr);
         }
         swapchain_framebuffers.clear();
+        presentation_render_finished.clear();
         swapchain_views.clear();
         swapchain_images.clear();
         presentation_pipeline = VK_NULL_HANDLE;
@@ -796,14 +849,10 @@ struct VulkanBackend::Impl {
         if (device != VK_NULL_HANDLE && presentation_image_available != VK_NULL_HANDLE) {
             vkDestroySemaphore(device, presentation_image_available, nullptr);
         }
-        if (device != VK_NULL_HANDLE && presentation_render_finished != VK_NULL_HANDLE) {
-            vkDestroySemaphore(device, presentation_render_finished, nullptr);
-        }
         if (instance != VK_NULL_HANDLE && output_surface != VK_NULL_HANDLE) {
             vkDestroySurfaceKHR(instance, output_surface, nullptr);
         }
         presentation_image_available = VK_NULL_HANDLE;
-        presentation_render_finished = VK_NULL_HANDLE;
         output_surface = VK_NULL_HANDLE;
         output_window = nullptr;
     }
@@ -1059,6 +1108,13 @@ struct VulkanBackend::Impl {
         require_vk(vkGetSwapchainImagesKHR(
                        device, swapchain, &image_count, swapchain_images.data()),
                    "vkGetSwapchainImagesKHR");
+        VkSemaphoreCreateInfo semaphore_info{};
+        semaphore_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+        presentation_render_finished.resize(swapchain_images.size(), VK_NULL_HANDLE);
+        for (VkSemaphore& semaphore : presentation_render_finished) {
+            require_vk(vkCreateSemaphore(device, &semaphore_info, nullptr, &semaphore),
+                       "vkCreateSemaphore(swapchain image render finished)");
+        }
         swapchain_views.reserve(swapchain_images.size());
         for (VkImage image : swapchain_images) {
             VkImageViewCreateInfo view_info{};
@@ -1126,9 +1182,6 @@ struct VulkanBackend::Impl {
             require_vk(vkCreateSemaphore(
                            device, &semaphore_info, nullptr, &presentation_image_available),
                        "vkCreateSemaphore(presentation image available)");
-            require_vk(vkCreateSemaphore(
-                           device, &semaphore_info, nullptr, &presentation_render_finished),
-                       "vkCreateSemaphore(presentation render finished)");
             create_swapchain(false);
         } catch (...) {
             destroy_presentation();
@@ -1453,7 +1506,16 @@ struct VulkanBackend::Impl {
     VkSemaphore import_acquire_fence(int acquire_fence_fd) const {
         if (acquire_fence_fd < 0) return VK_NULL_HANDLE;
         if (!external_semaphore_fd_supported) {
-            throw std::runtime_error("Vulkan sync-fd import is unavailable");
+            // Devices without VK_KHR_external_semaphore_fd still synchronize safely
+            // by waiting for the Camera2 sync fence on the worker thread before submit.
+            pollfd wait_fd{};
+            wait_fd.fd = acquire_fence_fd;
+            wait_fd.events = POLLIN;
+            int wait_result = 0;
+            do {
+                wait_result = ::poll(&wait_fd, 1U, 2000);
+            } while (wait_result < 0 && errno == EINTR);
+            return VK_NULL_HANDLE;
         }
         const int duplicated_fd = dup(acquire_fence_fd);
         if (duplicated_fd < 0) throw std::runtime_error("failed to duplicate AHardwareBuffer acquire fence");
@@ -1484,6 +1546,11 @@ struct VulkanBackend::Impl {
         VkPhysicalDeviceMemoryProperties properties{};
         vkGetPhysicalDeviceMemoryProperties(physical_device, &properties);
         const VkMemoryPropertyFlags required = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+        const VkMemoryPropertyFlags preferred = required | VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+        for (uint32_t index = 0U; index < properties.memoryTypeCount; ++index) {
+            if ((bits & (1U << index)) != 0U &&
+                (properties.memoryTypes[index].propertyFlags & preferred) == preferred) return index;
+        }
         for (uint32_t index = 0U; index < properties.memoryTypeCount; ++index) {
             if ((bits & (1U << index)) != 0U &&
                 (properties.memoryTypes[index].propertyFlags & required) == required) return index;
@@ -1495,6 +1562,9 @@ struct VulkanBackend::Impl {
         Buffer result;
         result.device = device;
         result.size = std::max<VkDeviceSize>(size, 4U);
+        if (result.size > max_storage_buffer_range) {
+            throw std::runtime_error("Vulkan storage buffer exceeds device maxStorageBufferRange");
+        }
         VkBufferCreateInfo buffer_info{};
         buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
         buffer_info.size = result.size;
@@ -1510,18 +1580,8 @@ struct VulkanBackend::Impl {
         require_vk(vkAllocateMemory(device, &allocation, nullptr, &result.memory), "vkAllocateMemory");
         require_vk(vkBindBufferMemory(device, result.buffer, result.memory, 0U), "vkBindBufferMemory");
         require_vk(vkMapMemory(device, result.memory, 0U, result.size, 0U, &result.mapped), "vkMapMemory");
-        /* Some old Android Emulator gfxstream builds have returned VK_SUCCESS with an
-           unmapped guest address. Validate before the first upload so AUTO can report a
-           backend failure instead of dereferencing a bad driver pointer. */
-        const long page_size = sysconf(_SC_PAGESIZE);
-        if (result.mapped == nullptr || page_size <= 0) {
-            throw std::runtime_error("Vulkan returned an invalid mapped storage buffer");
-        }
-        const uintptr_t address = reinterpret_cast<uintptr_t>(result.mapped);
-        void* page = reinterpret_cast<void*>(address & ~static_cast<uintptr_t>(page_size - 1));
-        unsigned char residency = 0U;
-        if (mincore(page, static_cast<size_t>(page_size), &residency) != 0) {
-            throw std::runtime_error("Vulkan driver returned a non-resident mapped storage buffer");
+        if (result.mapped == nullptr) {
+            throw std::runtime_error("Vulkan returned a null mapped storage buffer");
         }
         return result;
     }
@@ -1631,7 +1691,7 @@ struct VulkanBackend::Impl {
         vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
         vkCmdBindDescriptorSets(command_buffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_layout,
                                 0U, 1U, &descriptor_set, 0U, nullptr);
-        vkCmdDispatch(command_buffer, (width + 15U) / 16U, (height + 15U) / 16U, 1U);
+        vkCmdDispatch(command_buffer, (width + 7U) / 8U, (height + 7U) / 8U, 1U);
     }
 
     void update_presentation_descriptor(const Buffer& final_output) const {
@@ -1710,6 +1770,7 @@ struct VulkanBackend::Impl {
             ? output_buffer
             : scene_buffer;
         uint32_t presentation_image_index = 0U;
+        VkSemaphore presentation_finished = VK_NULL_HANDLE;
         if (has_presentation) {
             VkResult acquire_result = vkAcquireNextImageKHR(
                 device, swapchain, UINT64_MAX, presentation_image_available,
@@ -1723,6 +1784,7 @@ struct VulkanBackend::Impl {
             if (acquire_result != VK_SUCCESS && acquire_result != VK_SUBOPTIMAL_KHR) {
                 require_vk(acquire_result, "vkAcquireNextImageKHR");
             }
+            presentation_finished = presentation_render_finished.at(presentation_image_index);
             update_presentation_descriptor(final_output_buffer);
         }
         const auto record_start = stamp();
@@ -1768,7 +1830,7 @@ struct VulkanBackend::Impl {
             vkCmdBindDescriptorSets(command_buffer, VK_PIPELINE_BIND_POINT_COMPUTE,
                                     ahb_pipeline_layout, 0U, 1U, &ahb_descriptor_set,
                                     0U, nullptr);
-            vkCmdDispatch(command_buffer, (width + 15U) / 16U, (height + 15U) / 16U, 1U);
+            vkCmdDispatch(command_buffer, (width + 7U) / 8U, (height + 7U) / 8U, 1U);
             const VkBufferMemoryBarrier scene_barrier = buffer_barrier(
                 scene_buffer, VK_ACCESS_SHADER_WRITE_BIT,
                 VK_ACCESS_SHADER_READ_BIT |
@@ -1872,7 +1934,7 @@ struct VulkanBackend::Impl {
         submit.pCommandBuffers = &command_buffer;
         submit.signalSemaphoreCount = has_presentation ? 1U : 0U;
         submit.pSignalSemaphores = has_presentation
-            ? &presentation_render_finished
+            ? &presentation_finished
             : nullptr;
         const auto submit_start = stamp();
         require_vk(vkQueueSubmit(queue, 1U, &submit, render_fence), "vkQueueSubmit");
@@ -1884,7 +1946,7 @@ struct VulkanBackend::Impl {
             VkPresentInfoKHR present{};
             present.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
             present.waitSemaphoreCount = 1U;
-            present.pWaitSemaphores = &presentation_render_finished;
+            present.pWaitSemaphores = &presentation_finished;
             present.swapchainCount = 1U;
             present.pSwapchains = &swapchain;
             present.pImageIndices = &presentation_image_index;
@@ -2026,7 +2088,13 @@ struct VulkanBackend::Impl {
             parameters = &capture_parameters;
         }
         const auto import_start = sample ? Clock::now() : Clock::time_point{};
-        const auto& ahb_params = parameters->normalization;
+        AHardwareBuffer_Desc source{};
+        AHardwareBuffer_describe(buffer, &source);
+        if (source.width < width || source.height < height)
+            throw std::invalid_argument("Sensor grid exceeds hardware buffer dimensions");
+        auto& ahb_params = parameters->normalization;
+        ahb_params[11] = static_cast<float>(source.width);
+        ahb_params[12] = static_cast<float>(source.height);
         const auto& optics_params = parameters->optics;
         const auto& sensor_params = parameters->sensor;
         const auto& isp_params = parameters->isp;
@@ -2036,7 +2104,7 @@ struct VulkanBackend::Impl {
         const RenderResourceMode resource_mode = callback == nullptr
             ? RenderResourceMode::Production
             : RenderResourceMode::PreserveSceneAndOptics;
-        ImportedAhbImage& imported = cached_ahardware_buffer(buffer, width, height);
+        ImportedAhbImage& imported = cached_ahardware_buffer(buffer, source.width, source.height);
         const auto upload_start = sample ? Clock::now() : Clock::time_point{};
         ensure_frame_resources(
             rgb_bytes, raw_bytes,

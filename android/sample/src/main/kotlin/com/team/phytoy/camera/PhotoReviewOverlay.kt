@@ -80,6 +80,7 @@ internal class PhotoReviewOverlay(context: Context) : FrameLayout(context) {
     private var canPrevious = false
     private var canNext = false
     private var busy = false
+    private var pixelButton: View? = null
     private var zoomed = false
     private var photoIndex = -1
     private var photoCount = 0
@@ -151,6 +152,10 @@ internal class PhotoReviewOverlay(context: Context) : FrameLayout(context) {
             leftMargin = dp(20); rightMargin = dp(20); bottomMargin = dp(8)
         })
         photo.onZoomChanged = {
+            if (zoomed != it) {
+                pixelButton?.contentDescription = "${information.width}×${information.height}, " +
+                    context.getString(if (it) R.string.photo_zoom_reset else R.string.inspect_pixels)
+            }
             zoomed = it
             if (it) zoomHint.visibility = GONE
         }
@@ -377,6 +382,7 @@ internal class PhotoReviewOverlay(context: Context) : FrameLayout(context) {
         moreDialog?.dismiss(); moreDialog = null
         currentPhoto = saved
         val style = CameraStyle.entries.firstOrNull { it.shortCode == saved.styleCode }
+        photo.inspectPixels = style?.sensorGrid != null
         metadataTitle.text = style?.uiName(context) ?: saved.styleName
         cameraArt.visibility = if (style != null) VISIBLE else GONE
         if (style != null) cameraArt.setStyle(style)
@@ -427,13 +433,28 @@ internal class PhotoReviewOverlay(context: Context) : FrameLayout(context) {
             DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it))
         }.orEmpty()
         metadataTime.visibility = if (metadataTime.text.isEmpty()) GONE else VISIBLE
+        pixelButton = null
         stats.removeAllViews()
         if (information.width > 0 && information.height > 0) {
             addStatistic(R.drawable.design_photo_ratio, ratio(information.width, information.height),
                 context.getString(R.string.review_metadata_ratio, ratio(information.width, information.height)))
-            val pixels = information.width.toLong() * information.height / 1_000_000.0
-            addStatistic(R.drawable.design_photo_pixels, context.getString(R.string.review_megapixels, pixels),
-                context.getString(R.string.review_megapixels, pixels))
+            if (photo.inspectPixels) {
+                val size = "${information.width}×${information.height}"
+                addStatistic(R.drawable.ic_sensor_grid, size, size).apply {
+                    minimumHeight = dp(48)
+                    minimumWidth = dp(48)
+                    background = shape(0x22FFC629, 8)
+                    isFocusable = true
+                    contentDescription = "$size, " + context.getString(
+                        if (zoomed) R.string.photo_zoom_reset else R.string.inspect_pixels)
+                    setOnClickListener { if (!busy && reviewBitmap != null) photo.togglePixelZoom() }
+                    pixelButton = this
+                }
+            } else {
+                val pixels = information.width.toLong() * information.height / 1_000_000.0
+                val label = context.getString(R.string.review_megapixels, pixels)
+                addStatistic(R.drawable.design_photo_pixels, label, label)
+            }
         }
         information.aperture?.let { addStatistic(R.drawable.design_photo_aperture, context.getString(R.string.design_review_aperture, it),
             context.getString(R.string.design_review_aperture, it)) }
@@ -441,7 +462,7 @@ internal class PhotoReviewOverlay(context: Context) : FrameLayout(context) {
         informationDialog?.takeIf { it.isShowing }?.setMessage(informationText())
     }
 
-    private fun addStatistic(icon: Int, text: String, description: String) {
+    private fun addStatistic(icon: Int, text: String, description: String): LinearLayout {
         if (stats.childCount > 0) stats.addView(View(context).apply {
             setBackgroundColor(ToviTheme.BORDER); importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         }, LinearLayout.LayoutParams(dp(1), dp(28)).apply { marginStart = dp(2); marginEnd = dp(2) })
@@ -465,6 +486,7 @@ internal class PhotoReviewOverlay(context: Context) : FrameLayout(context) {
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         }, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         stats.addView(column, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        return column
     }
 
     private fun toggleFavorite() {

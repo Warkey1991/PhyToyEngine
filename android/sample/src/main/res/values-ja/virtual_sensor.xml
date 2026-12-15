@@ -1,0 +1,5 @@
+<resources>
+    <string name="virtual_sensor">仮想センサー</string>
+    <string name="sensor_iso_hint">ISO 100 はクリアに · ISO 800 はノイズを強調</string>
+    <string name="inspect_pixels">ピクセルを拡大</string>
+</resources>

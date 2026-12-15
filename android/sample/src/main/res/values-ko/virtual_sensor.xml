@@ -1,0 +1,5 @@
+<resources>
+    <string name="virtual_sensor">가상 센서</string>
+    <string name="sensor_iso_hint">ISO 100은 선명하게 · ISO 800은 노이즈를 더 많이</string>
+    <string name="inspect_pixels">픽셀 확대</string>
+</resources>

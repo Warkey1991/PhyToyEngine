@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "kind": "toy",
+  "id": "phytoy.toy.ccd_2003",
+  "version": "0.1.0",
+  "capture_medium_family": "digital_sensor_v1",
+  "provenance": {
+    "profile_type": "designed",
+    "calibration_status": "public_sample_approximation",
+    "target_name": "Y2K 2003 CCD compact digital camera study",
+    "source": "Market research on early-2000s Y2K CCD pocket digital cameras (crisp cool highlights, bright flash-ready skin tones, cyan-blue skies)",
+    "created_utc": "2026-12-15T00:00:00Z",
+    "license": "MIT",
+    "notes": [
+      "Inspired by early-2000s pocket CCD digital cameras: clean cool-bright skin tones, vibrant cyan skies, crisp Y2K flash highlight bloom, and subtle cool shadow undertone.",
+      "All optical, matrix and electron-domain values are engineering hypotheses."
+    ]
+  },
+  "optics": {
+    "distortion": [0.009, -0.003, 0, 0],
+    "ca_scale": [1.0008, 1, 0.9993],
+    "vignette": [
+      [0.055, 0.014],
+      [0.052, 0.014],
+      [0.048, 0.014]
+    ],
+    "psf": {
+      "bases": [
+        [
+          [0.0, 0.0, 0.0, 0.0, 0.0],
+          [0.0, 0.0, 0.0, 0.0, 0.0],
+          [0.0, 0.0, 1.0, 0.0, 0.0],
+          [0.0, 0.0, 0.0, 0.0, 0.0],
+          [0.0, 0.0, 0.0, 0.0, 0.0]
+        ],
+        [
+          [0.003, 0.0133, 0.0219, 0.0133, 0.003],
+          [0.0133, 0.0596, 0.0983, 0.0596, 0.0133],
+          [0.0219, 0.0983, 0.1621, 0.0983, 0.0219],
+          [0.0133, 0.0596, 0.0983, 0.0596, 0.0133],
+          [0.003, 0.0133, 0.0219, 0.0133, 0.003]
+        ]
+      ],
+      "coefficients": [
+        [
+          [[0.50, 0.70, 0.50], [0.70, 0.88, 0.70], [0.50, 0.70, 0.50]],
+          [[0.50, 0.70, 0.50], [0.70, 0.88, 0.70], [0.50, 0.70, 0.50]],
+          [[0.50, 0.70, 0.50], [0.70, 0.88, 0.70], [0.50, 0.70, 0.50]]
+        ],
+        [
+          [[0.50, 0.30, 0.50], [0.30, 0.12, 0.30], [0.50, 0.30, 0.50]],
+          [[0.50, 0.30, 0.50], [0.30, 0.12, 0.30], [0.50, 0.30, 0.50]],
+          [[0.50, 0.30, 0.50], [0.30, 0.12, 0.30], [0.50, 0.30, 0.50]]
+        ]
+      ]
+    }
+  },
+  "sensor": {
+    "cfa": "RGGB",
+    "scene_to_sensor": [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+    "exposure_scale_e": 11500,
+    "full_well_e": 11200,
+    "conversion_gain_e_per_dn": 2.75,
+    "black_level_dn": 64,
+    "white_level_dn": 4095,
+    "adc_bits": 12,
+    "read_noise_e": 7.0,
+    "row_noise_e": 0.55,
+    "column_noise_e": 0.35,
+    "prnu_sigma": 0.0055,
+    "dsnu_e": 0.5,
+    "profile_seed": 200301
+  },
+  "isp": {
+    "white_balance": [0.975, 1.012, 1.055],
+    "sensor_to_rec2020": [
+      [1.12, -0.08, -0.04],
+      [-0.04, 1.10, -0.06],
+      [-0.05, -0.02, 1.07]
+    ],
+    "tone_curve": [
+      [0, 0.002],
+      [0.018, 0.012],
+      [0.06, 0.046],
+      [0.18, 0.195],
+      [0.42, 0.52],
+      [0.68, 0.87],
+      [0.86, 1],
+      [1.2, 1]
+    ],
+    "denoise_sigma": 0.24,
+    "sharpen_amount": 0.16,
+    "sharpen_radius": 0.65
+  },
+  "reference_sampling": {
+    "width": 1920,
+    "height": 1440
+  }
+}

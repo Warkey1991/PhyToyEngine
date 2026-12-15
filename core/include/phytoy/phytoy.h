@@ -131,6 +131,8 @@ typedef struct pte_runtime_stats {
 typedef struct pte_ahardware_buffer_frame {
     uint32_t abi_version;
     AHardwareBuffer* buffer;
+    /* Processing and output grid. A larger source is center-cropped and
+       integrated in linear light before the optical and sensor stages. */
     uint32_t width;
     uint32_t height;
     /* Optional sync fence from AImageReader_acquire*ImageAsync. The caller retains

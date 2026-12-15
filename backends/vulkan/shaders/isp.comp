@@ -7,14 +7,14 @@
 #define PREVIEW_UNROLL
 #endif
 
-layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 layout(std430, set = 0, binding = 0) readonly buffer InputBuffer { float input_pixels[]; };
 layout(std430, set = 0, binding = 1) writeonly buffer OutputBuffer { float output_pixels[]; };
 layout(std430, set = 0, binding = 2) buffer AuxBuffer { float aux_pixels[]; };
 layout(std430, set = 0, binding = 3) readonly buffer ParameterBuffer { float parameters[]; };
 
 const int MAX_FILTER_RADIUS = 4;
-const int LOCAL_WIDTH = 16;
+const int LOCAL_WIDTH = 8;
 const int MAX_COMBINED_RADIUS = MAX_FILTER_RADIUS * 2;
 // Preview can allocate the actual halo; capture keeps the maximum default.
 // Weight-array dimensions and filter arithmetic deliberately remain unchanged.
@@ -31,8 +31,8 @@ const int MAX_SCENE_TILE_WIDTH = LOCAL_WIDTH + MAX_SCENE_HALO * 2;
 const int MAX_RAW_TILE_WIDTH = MAX_SCENE_TILE_WIDTH + 2;
 const int FILTER_WIDTH = MAX_FILTER_RADIUS * 2 + 1;
 const int COMBINED_FILTER_WIDTH = MAX_COMBINED_RADIUS * 2 + 1;
-// Packed RGB keeps the maximum halo under Vulkan's guaranteed 32 KiB workgroup
-// shared-memory budget: 23,196 bytes, without vec4 padding or extra frame buffers.
+// Packed RGB with an 8x8 workgroup keeps the maximum halo well under Vulkan 1.1's
+// guaranteed 16 KiB workgroup shared-memory budget (12,060 bytes).
 shared float raw_tile[MAX_RAW_TILE_WIDTH * MAX_RAW_TILE_WIDTH];
 shared float scene_tile[MAX_SCENE_TILE_WIDTH * MAX_SCENE_TILE_WIDTH * 3];
 shared float sharpen_horizontal[LOCAL_WIDTH * MAX_SCENE_TILE_WIDTH * 3];
@@ -96,7 +96,7 @@ void populate_shared_tiles(int width, int height, int pattern, int halo) {
     int scene_width = LOCAL_WIDTH + halo * 2;
     int raw_width = scene_width + 2;
     PREVIEW_UNROLL
-    for (int index = local_index; index < raw_width * raw_width; index += 256) {
+    for (int index = local_index; index < raw_width * raw_width; index += LOCAL_WIDTH * LOCAL_WIDTH) {
         int tile_x = index % raw_width;
         int tile_y = index / raw_width;
         int source_x = mirror_index(base_x + tile_x - halo - 1, width);
@@ -107,7 +107,7 @@ void populate_shared_tiles(int width, int height, int pattern, int halo) {
     }
     barrier();
     PREVIEW_UNROLL
-    for (int index = local_index; index < scene_width * scene_width; index += 256) {
+    for (int index = local_index; index < scene_width * scene_width; index += LOCAL_WIDTH * LOCAL_WIDTH) {
         int tile_x = index % scene_width;
         int tile_y = index / scene_width;
         int global_x = base_x + tile_x - halo;
@@ -189,7 +189,7 @@ void populate_filter_weights(float denoise_sigma, float sharpen_sigma) {
 void populate_sharpen_horizontal(int radius, int halo, int scene_width) {
     int local_index = int(gl_LocalInvocationIndex);
     PREVIEW_UNROLL
-    for (int index = local_index; index < LOCAL_WIDTH * scene_width; index += 256) {
+    for (int index = local_index; index < LOCAL_WIDTH * scene_width; index += LOCAL_WIDTH * LOCAL_WIDTH) {
         int output_x = index % LOCAL_WIDTH;
         int tile_y = index / LOCAL_WIDTH;
         int scene_x = output_x + halo;

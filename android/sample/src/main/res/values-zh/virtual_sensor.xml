@@ -1,0 +1,5 @@
+<resources>
+    <string name="virtual_sensor">虚拟传感器</string>
+    <string name="sensor_iso_hint">ISO 100 细节更干净 · ISO 800 噪点更明显</string>
+    <string name="inspect_pixels">查看像素</string>
+</resources>

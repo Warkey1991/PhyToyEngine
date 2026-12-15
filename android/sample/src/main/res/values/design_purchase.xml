@@ -3,6 +3,10 @@
     <item name="purchase_compare" type="id" />
     <item name="purchase_style_dh_color" type="id" />
     <item name="purchase_style_dh_mono" type="id" />
+    <item name="purchase_style_agfa_505" type="id" />
+    <item name="purchase_style_pieni_8" type="id" />
+    <item name="purchase_style_ccd_2003" type="id" />
+    <item name="purchase_style_classic_nc" type="id" />
     <item name="purchase_style_digital" type="id" />
     <item name="purchase_style_plastic" type="id" />
     <item name="purchase_style_street" type="id" />

@@ -3,15 +3,21 @@ package com.team.phytoy.camera
 import android.app.Activity
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapRegionDecoder
 import android.graphics.Canvas
 import android.graphics.ColorFilter
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import com.phytoy.engine.PhyToyCameraSession
+import java.util.concurrent.Executors
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -58,12 +64,30 @@ internal class CameraPurchaseOverlay(
     private val heroShade = View(activity)
     private val heroCopy = LinearLayout(activity)
     private val name = label(30f, ToviTheme.TEXT)
+    private val positioningBadge = TextView(activity)
+    private val bestForRow = LinearLayout(activity)
     private val series = label(10f, ToviTheme.MUTED)
     private val features = label(12f, ToviTheme.TEXT)
     private val description = label(13f, ToviTheme.MUTED)
     private val film = FilmFrame(activity)
     private val designSample = CameraArtworkView(activity)
     private val renderedSample = ImageView(activity)
+    private val sampleWallContainer = LinearLayout(activity)
+    private val sampleWallHeader = label(12f, ToviTheme.PRIMARY)
+    private val sampleWallRow = LinearLayout(activity)
+    private val sampleWallImages = List(3) { ImageView(activity) }
+    private val sampleWallExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "PhyToySampleWall") }
+    private val sampleWallCache = linkedMapOf<CameraStyle, List<Bitmap>>()
+    private var sampleWallOriginals: List<Bitmap>? = null
+    private var sampleWallRequestId = 0L
+    private val sampleLightbox = FrameLayout(activity)
+    private val sampleLightboxImage = ImageView(activity)
+    private val sampleLightboxBadge = TextView(activity)
+    private val sampleLightboxHint = TextView(activity)
+    private var lightboxDeveloped: Bitmap? = null
+    private var lightboxOriginal: Bitmap? = null
+    private var lightboxStyleLabel: String = ""
+    private val trustBanner = TextView(activity)
     private val streetSamples = LinearLayout(activity)
     private val streetPhotos = List(3) { CameraArtworkView(activity) }
     private val styleRail = HorizontalScrollView(activity)
@@ -145,10 +169,30 @@ internal class CameraPurchaseOverlay(
             if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
         }
         series.apply { setText(R.string.design_purchase_series); letterSpacing = .16f }
+        positioningBadge.apply {
+            textSize = 10.5f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setTextColor(ToviTheme.PRIMARY)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            includeFontPadding = false
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            background = GradientDrawable().apply {
+                setColor(0x26FFC629)
+                cornerRadius = dp(999).toFloat()
+                setStroke(1, 0x66FFC629)
+            }
+        }
+        bestForRow.apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
         heroCopy.addView(name, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        heroCopy.addView(series, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
-        heroCopy.addView(features, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
-        heroCopy.addView(description, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+        heroCopy.addView(positioningBadge, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+        heroCopy.addView(series, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
+        heroCopy.addView(features, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+        heroCopy.addView(bestForRow, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+        heroCopy.addView(description, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
         hero.addView(heroCopy)
         add(hero, 0)
         designSample.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
@@ -157,6 +201,58 @@ internal class CameraPurchaseOverlay(
             film.addView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply { setMargins(dp(16), dp(5), dp(16), dp(5)) })
         }
         add(film, 8)
+        // Live physical-engine 3-scene Sample Wall for every camera
+        val zhLocale = java.util.Locale.getDefault().language == "zh"
+        sampleWallContainer.orientation = LinearLayout.VERTICAL
+        sampleWallHeader.apply {
+            text = if (zhLocale) "物理引擎实拍样片墙 · 点击放大并按住对比原图" else "Real Engine Samples · Tap to zoom & compare"
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            letterSpacing = 0.03f
+        }
+        sampleWallContainer.addView(sampleWallHeader, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        sampleWallRow.orientation = LinearLayout.HORIZONTAL
+        val sceneTags = if (zhLocale) listOf("日光咖啡", "街头光影", "复古人像") else listOf("Cafe", "Street", "Portrait")
+        sampleWallImages.forEachIndexed { index, imageView ->
+            val card = FrameLayout(activity).apply {
+                background = ToviTheme.card(activity, 12, 0xFF0A0A0C.toInt())
+                clipToOutline = true
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                    openSampleLightbox(index, sceneTags[index])
+                }
+            }
+            imageView.apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                setBackgroundColor(0xFF121316.toInt())
+                importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+                contentDescription = sceneTags[index]
+            }
+            card.addView(imageView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+            val tagView = TextView(activity).apply {
+                text = sceneTags[index]
+                textSize = 9.5f
+                setTextColor(0xF2FFFFFF.toInt())
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                includeFontPadding = false
+                setPadding(dp(6), dp(3), dp(6), dp(3))
+                background = GradientDrawable().apply {
+                    setColor(0xB309090B.toInt())
+                    cornerRadius = dp(6).toFloat()
+                }
+            }
+            card.addView(tagView, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START).apply {
+                setMargins(dp(6), 0, dp(6), dp(6))
+            })
+            sampleWallRow.addView(card, LinearLayout.LayoutParams(0, dp(136), 1f).apply {
+                if (index > 0) marginStart = dp(8)
+            })
+        }
+        sampleWallContainer.addView(sampleWallRow, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(8)
+        })
+        add(sampleWallContainer, 12)
         streetSamples.orientation = LinearLayout.HORIZONTAL
         streetPhotos.forEachIndexed { index, image ->
             image.showStreetSample(index)
@@ -197,11 +293,27 @@ internal class CameraPurchaseOverlay(
         }
         priceRow.addView(loading, LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginStart = dp(8) })
         plans.orientation = LinearLayout.VERTICAL
+        trustBanner.apply {
+            val zh = java.util.Locale.getDefault().language == "zh"
+            text = if (zh) "✓ 无广告   ✓ 无自动续费订阅   ✓ 一次永久买断含未来更新"
+                   else "✓ Zero Ads   ✓ No Subscriptions   ✓ One-Time Lifetime Unlock"
+            textSize = 11f
+            setTextColor(ToviTheme.PRIMARY)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = GradientDrawable().apply {
+                setColor(0x18FFC629)
+                cornerRadius = dp(10).toFloat()
+                setStroke(1, 0x44FFC629)
+            }
+        }
+        add(trustBanner, 14)
         plans.addView(allPlan, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         plans.addView(singlePlan, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
         allPlan.setOnClickListener { selectProduct(StyleProducts.ALL_CAMERAS_PRODUCT_ID) }
         singlePlan.setOnClickListener { currentStyle?.let { StyleProducts.productIds[it] }?.let(::selectProduct) }
-        add(plans, 18)
+        add(plans, 10)
         upgradeNotice.setText(R.string.purchase_upgrade_no_credit)
         add(upgradeNotice, 8)
         add(priceRow, 12)
@@ -273,6 +385,7 @@ internal class CameraPurchaseOverlay(
             }
             insets
         }
+        setupSampleLightbox()
         updateLayout(dp(resources.configuration.screenWidthDp), dp(resources.configuration.screenHeightDp))
     }
 
@@ -387,19 +500,44 @@ internal class CameraPurchaseOverlay(
                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         name.text = styledName
+        positioningBadge.text = style.positioningBadge()
+        bestForRow.removeAllViews()
+        style.bestForChips().forEachIndexed { idx, chipText ->
+            val chip = TextView(activity).apply {
+                text = chipText
+                textSize = 9.5f
+                maxLines = 1
+                setTextColor(ToviTheme.TEXT)
+                includeFontPadding = false
+                setPadding(dp(7), dp(3), dp(7), dp(3))
+                background = GradientDrawable().apply {
+                    setColor(0x20FFFFFF)
+                    cornerRadius = dp(6).toFloat()
+                }
+            }
+            bestForRow.addView(chip, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                if (idx > 0) marginStart = dp(5)
+            })
+        }
         description.setText(style.descriptionRes)
         features.text = style.uiTagline(activity)
         val street = style == CameraStyle.STREET_84
         series.visibility = if (street) GONE else VISIBLE
         description.visibility = if (street) GONE else VISIBLE
         film.visibility = if (street) GONE else VISIBLE
-        streetSamples.visibility = if (street) VISIBLE else GONE
-        styleRail.visibility = if (street) GONE else VISIBLE
+        streetSamples.visibility = GONE
+        sampleWallContainer.visibility = VISIBLE
+        loadSampleWall(style)
+        styleRail.visibility = VISIBLE
         cameraArt.showHero(style)
         film.filmName = style.uiName(activity)
         sourceSample.setImageResource(when (style) {
             CameraStyle.HARINEZUMI_2PP -> R.drawable.style_source_dh_color
             CameraStyle.HARINEZUMI_2PP_MONO -> R.drawable.style_source_dh_mono
+            CameraStyle.AGFA_505 -> R.drawable.style_source_digital
+            CameraStyle.PIENI_8 -> R.drawable.style_source_dh_color
+            CameraStyle.CCD_2003 -> R.drawable.style_source_digital
+            CameraStyle.CLASSIC_NC -> R.drawable.style_source_street
             CameraStyle.DIGITAL_01 -> R.drawable.style_source_digital
             CameraStyle.PLASTIC_82 -> R.drawable.style_source_plastic
             CameraStyle.STREET_84 -> R.drawable.style_source_street
@@ -408,6 +546,10 @@ internal class CameraPurchaseOverlay(
         styleSample.setImageResource(when (style) {
             CameraStyle.HARINEZUMI_2PP -> R.drawable.style_sample_dh_color
             CameraStyle.HARINEZUMI_2PP_MONO -> R.drawable.style_sample_dh_mono
+            CameraStyle.AGFA_505 -> R.drawable.style_sample_digital
+            CameraStyle.PIENI_8 -> R.drawable.style_sample_dh_color
+            CameraStyle.CCD_2003 -> R.drawable.style_sample_digital
+            CameraStyle.CLASSIC_NC -> R.drawable.style_sample_street
             CameraStyle.DIGITAL_01 -> R.drawable.style_sample_digital
             CameraStyle.PLASTIC_82 -> R.drawable.style_sample_plastic
             CameraStyle.STREET_84 -> R.drawable.style_sample_street
@@ -488,6 +630,7 @@ internal class CameraPurchaseOverlay(
             selectedProductId == singleId, currentOwned, singleId?.let(state::hasPendingOverlap) == true,
             !state.busy && !currentOwned)
         plans.visibility = if (allOwned) GONE else VISIBLE
+        trustBanner.visibility = if (allOwned) GONE else VISIBLE
         upgradeNotice.visibility = if (!allOwned && state.ownedProductIds.any { it in StyleProducts.productIds.values }) VISIBLE else GONE
         price.text = when {
             allOwned -> activity.getString(R.string.purchase_all_owned)
@@ -602,6 +745,10 @@ internal class CameraPurchaseOverlay(
     }
 
     fun dismiss(): Boolean {
+        if (sampleLightbox.visibility == VISIBLE) {
+            closeSampleLightbox()
+            return true
+        }
         if (!isShowing()) return false
         visibility = GONE
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
@@ -659,6 +806,197 @@ internal class CameraPurchaseOverlay(
         setTextColor(if (primary) ToviTheme.SURFACE else ToviTheme.TEXT)
         background = ToviTheme.actionBackground(activity, primary)
     }
+
+    private fun setupSampleLightbox() {
+        val zh = java.util.Locale.getDefault().language == "zh"
+        sampleLightbox.apply {
+            visibility = GONE
+            isClickable = true
+            isFocusable = true
+            setBackgroundColor(0xF508080A.toInt())
+        }
+        sampleLightboxImage.apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            isClickable = true
+            setOnTouchListener { v, event ->
+                when (event.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> {
+                        lightboxOriginal?.let { orig ->
+                            if (!orig.isRecycled) {
+                                setImageBitmap(orig)
+                                sampleLightboxBadge.text = if (zh) "未处理原图 · ORIGINAL" else "RAW ORIGINAL"
+                                sampleLightboxBadge.setTextColor(ToviTheme.TEXT)
+                                v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                            }
+                        }
+                        true
+                    }
+                    android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                        lightboxDeveloped?.let { dev ->
+                            if (!dev.isRecycled) {
+                                setImageBitmap(dev)
+                                sampleLightboxBadge.text = lightboxStyleLabel
+                                sampleLightboxBadge.setTextColor(ToviTheme.PRIMARY)
+                            }
+                        }
+                        true
+                    }
+                    else -> false
+                }
+            }
+        }
+        sampleLightbox.addView(sampleLightboxImage, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply {
+            setMargins(dp(16), dp(72), dp(16), dp(96))
+        })
+
+        sampleLightboxBadge.apply {
+            textSize = 13f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(ToviTheme.PRIMARY)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            background = GradientDrawable().apply {
+                setColor(0xCC16171A.toInt())
+                cornerRadius = dp(999).toFloat()
+                setStroke(1, 0x55FFC629)
+            }
+        }
+        sampleLightbox.addView(sampleLightboxBadge, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply {
+            setMargins(dp(16), dp(18), dp(64), 0)
+        })
+
+        val closeBtn = TextView(activity).apply {
+            text = "✕"
+            textSize = 16f
+            setTextColor(ToviTheme.TEXT)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0xCC1E2025.toInt())
+                setStroke(1, 0x44FFFFFF)
+            }
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { closeSampleLightbox() }
+        }
+        sampleLightbox.addView(closeBtn, LayoutParams(dp(40), dp(40), Gravity.TOP or Gravity.END).apply {
+            setMargins(0, dp(14), dp(16), 0)
+        })
+
+        sampleLightboxHint.apply {
+            text = if (zh) "长按画面对比原图 · 松手恢复物理成片" else "Press & hold photo to compare original"
+            textSize = 12f
+            setTextColor(ToviTheme.TEXT)
+            gravity = Gravity.CENTER
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            background = GradientDrawable().apply {
+                setColor(0xCC16171A.toInt())
+                cornerRadius = dp(999).toFloat()
+                setStroke(1, 0x33FFFFFF)
+            }
+        }
+        sampleLightbox.addView(sampleLightboxHint, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+            bottomMargin = dp(28)
+        })
+        addView(sampleLightbox, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    }
+
+    private fun openSampleLightbox(index: Int, sceneName: String) {
+        val style = currentStyle ?: return
+        val developedList = synchronized(sampleWallCache) { sampleWallCache[style] } ?: return
+        val originalsList = synchronized(sampleWallCache) { sampleWallOriginals }
+        val dev = developedList.getOrNull(index) ?: return
+        if (dev.isRecycled) return
+        lightboxDeveloped = dev
+        lightboxOriginal = originalsList?.getOrNull(index)?.takeUnless { it.isRecycled }
+        lightboxStyleLabel = "${style.uiName(activity)} · $sceneName"
+        sampleLightboxBadge.text = lightboxStyleLabel
+        sampleLightboxBadge.setTextColor(ToviTheme.PRIMARY)
+        sampleLightboxImage.setImageBitmap(dev)
+        sampleLightbox.visibility = VISIBLE
+        sampleLightbox.alpha = 0f
+        sampleLightbox.animate().alpha(1f).setDuration(150L).start()
+    }
+
+    private fun closeSampleLightbox() {
+        sampleLightbox.visibility = GONE
+        lightboxDeveloped = null
+        lightboxOriginal = null
+    }
+
+    private fun loadSampleWall(style: CameraStyle) {
+        val requestId = ++sampleWallRequestId
+        val cached = synchronized(sampleWallCache) { sampleWallCache[style] }
+        if (cached != null && cached.size == sampleWallImages.size && cached.none { it.isRecycled }) {
+            sampleWallImages.forEachIndexed { idx, view -> view.setImageBitmap(cached[idx]) }
+            return
+        }
+        val appContext = activity.applicationContext
+        val profileAsset = style.toyProfileAsset
+        sampleWallExecutor.execute {
+            val originals = synchronized(sampleWallCache) { sampleWallOriginals }?.takeIf {
+                it.size == sampleWallImages.size && it.none { bmp -> bmp.isRecycled }
+            } ?: listOf(
+                decodeSceneSource(appContext, R.drawable.style_source_dh_color, null),
+                decodeSceneSource(appContext, R.drawable.design_street_reference, Rect(36, 920, 312, 1276)),
+                decodeSceneSource(appContext, R.drawable.design_street_reference, Rect(335, 920, 607, 1276)),
+            ).mapNotNull { raw ->
+                if (raw == null) return@mapNotNull null
+                val maxEdge = 480
+                val scale = minOf(maxEdge.toFloat() / raw.width, maxEdge.toFloat() / raw.height, 1f)
+                val tw = (raw.width * scale).toInt().coerceAtLeast(32)
+                val th = (raw.height * scale).toInt().coerceAtLeast(32)
+                if (tw != raw.width || th != raw.height) {
+                    Bitmap.createScaledBitmap(raw, tw, th, true).also { if (it !== raw) raw.recycle() }
+                } else raw
+            }.also { list ->
+                if (list.size == sampleWallImages.size) {
+                    synchronized(sampleWallCache) { sampleWallOriginals = list }
+                }
+            }
+            if (originals.size != sampleWallImages.size) return@execute
+            val rendered = originals.mapNotNull { source ->
+                runCatching {
+                    val sw = source.width
+                    val sh = source.height
+                    val pixels = IntArray(sw * sh)
+                    source.getPixels(pixels, 0, sw, 0, 0, sw, sh)
+                    val developed = PhyToyCameraSession.renderArgb(appContext, pixels, sw, sh, profileAsset)
+                    Bitmap.createBitmap(developed, sw, sh, Bitmap.Config.ARGB_8888)
+                }.getOrNull()
+            }
+            if (rendered.size != sampleWallImages.size) {
+                rendered.forEach { if (!it.isRecycled) it.recycle() }
+                return@execute
+            }
+            synchronized(sampleWallCache) { sampleWallCache[style] = rendered }
+            post {
+                if (requestId == sampleWallRequestId && currentStyle == style && isShowing()) {
+                    sampleWallImages.forEachIndexed { idx, view -> view.setImageBitmap(rendered[idx]) }
+                }
+            }
+        }
+    }
+
+    private fun decodeSceneSource(context: Context, resId: Int, region: Rect?): Bitmap? = runCatching {
+        if (region == null) {
+            BitmapFactory.decodeResource(
+                context.resources, resId,
+                BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 },
+            )
+        } else {
+            context.resources.openRawResource(resId).use { stream ->
+                val decoder = BitmapRegionDecoder.newInstance(stream, false) ?: return@use null
+                try {
+                    val safe = Rect(region).apply { intersect(0, 0, decoder.width, decoder.height) }
+                    decoder.decodeRegion(safe, BitmapFactory.Options().apply {
+                        inPreferredConfig = Bitmap.Config.ARGB_8888
+                    })
+                } finally {
+                    decoder.recycle()
+                }
+            }
+        }
+    }.getOrNull()
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
@@ -758,6 +1096,10 @@ internal class CameraPurchaseOverlay(
             id = when (style) {
                 CameraStyle.HARINEZUMI_2PP -> R.id.purchase_style_dh_color
                 CameraStyle.HARINEZUMI_2PP_MONO -> R.id.purchase_style_dh_mono
+                CameraStyle.AGFA_505 -> R.id.purchase_style_agfa_505
+                CameraStyle.PIENI_8 -> R.id.purchase_style_pieni_8
+                CameraStyle.CCD_2003 -> R.id.purchase_style_ccd_2003
+                CameraStyle.CLASSIC_NC -> R.id.purchase_style_classic_nc
                 CameraStyle.DIGITAL_01 -> R.id.purchase_style_digital
                 CameraStyle.PLASTIC_82 -> R.id.purchase_style_plastic
                 CameraStyle.STREET_84 -> R.id.purchase_style_street

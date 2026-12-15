@@ -1,5 +1,6 @@
 #include "phytoy/phytoy.h"
 #include "../src/error_state.hpp"
+#include "../../android/sdk/src/main/cpp/photosite_grid.hpp"
 #include "../../backends/vulkan/preview_geometry.hpp"
 #include "../../android/sdk/src/main/cpp/preview_cadence.hpp"
 
@@ -494,6 +495,25 @@ void test_product_toy_profiles_open() {
 }  // namespace
 
 int main() {
+    {
+        using phytoy_camera::integrate_photosites;
+        std::array<float, 6> pixels{};
+        // A 3-to-2 reduction splits the middle texel across both photosites.
+        // Linear 1/3 converts to sRGB 0.6125, not encoded-space 0.3333.
+        integrate_photosites(3, 2, 2, 1, [](uint32_t x, uint32_t y) {
+            assert(x < 3 && y < 2);
+            return std::array<float, 3>{float(x == 1), 1.F, 0.F};
+        }, pixels.data());
+        for (int i : {0, 3}) {
+            assert(std::abs(pixels[i] - 0.612501F) < 0.0001F);
+            assert(std::abs(pixels[i+1] - 1.F) < 0.0001F && pixels[i+2] == 0.F);
+        }
+        integrate_photosites(4, 1, 2, 1, [](uint32_t x, uint32_t) {
+            assert(x == 1 || x == 2);
+            return std::array<float, 3>{float(x == 1), 0.F, 0.F};
+        }, pixels.data());
+        assert(pixels[0] > 0.999F && pixels[3] == 0.F);
+    }
     std::cout << pte_version_string() << '\n';
     test_preview_tile_geometry();
     test_srgb_determinism_and_stages();

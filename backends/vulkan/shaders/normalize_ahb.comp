@@ -1,6 +1,6 @@
 #version 450
 
-layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 layout(set = 0, binding = 0) uniform sampler2D input_image;
 layout(std430, set = 0, binding = 1) writeonly buffer OutputBuffer { float output_pixels[]; };
 layout(std430, set = 0, binding = 2) readonly buffer ParameterBuffer { float parameters[]; };
@@ -12,6 +12,29 @@ float srgb_decode(float encoded) {
         : pow((encoded + 0.055) / 1.055, 2.4);
 }
 
+vec3 read_linear(vec2 uv) {
+    vec3 c = texture(input_image, uv).rgb;
+    return vec3(srgb_decode(c.r), srgb_decode(c.g), srgb_decode(c.b));
+}
+
+// Integrate source texels over each photosite. The YCbCr sampler is nearest.
+vec3 photosite(vec2 pixel, vec2 grid, vec2 source) {
+    if (all(equal(grid, source))) return read_linear((pixel + 0.5) / grid);
+    float pitch = min(source.x / grid.x, source.y / grid.y);
+    vec2 origin = (source - grid * pitch) * 0.5;
+    vec2 lo = origin + pixel * pitch;
+    vec2 hi = min(source, lo + pitch);
+    vec3 sum = vec3(0.0);
+    for (int sy = int(floor(lo.y)); sy < int(ceil(hi.y)); ++sy) {
+        for (int sx = int(floor(lo.x)); sx < int(ceil(hi.x)); ++sx) {
+            vec2 pos = vec2(sx, sy);
+            vec2 overlap = min(hi, pos + 1.0) - max(lo, pos);
+            sum += read_linear((pos + 0.5) / source) * overlap.x * overlap.y;
+        }
+    }
+    return sum / (pitch * pitch);
+}
+
 void main() {
     int x = int(gl_GlobalInvocationID.x);
     int y = int(gl_GlobalInvocationID.y);
@@ -19,10 +42,8 @@ void main() {
     int height = int(parameters[1] + 0.5);
     if (x >= width || y >= height) return;
 
-    vec2 coordinate = (vec2(x, y) + vec2(0.5)) / vec2(width, height);
-    vec3 encoded = texture(input_image, coordinate).rgb;
-    vec3 linear_srgb = vec3(
-        srgb_decode(encoded.r), srgb_decode(encoded.g), srgb_decode(encoded.b));
+    vec3 linear_srgb = photosite(vec2(x, y), vec2(width, height),
+        vec2(parameters[11], parameters[12]));
     vec3 scene = vec3(
         dot(vec3(parameters[2], parameters[3], parameters[4]), linear_srgb),
         dot(vec3(parameters[5], parameters[6], parameters[7]), linear_srgb),

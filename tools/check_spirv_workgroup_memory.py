@@ -78,7 +78,7 @@ def workgroup_memory_bytes(path: Path, specialization: dict[int, int] | None = N
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('shader', type=Path)
-    parser.add_argument('--limit-bytes', type=int, default=32768)
+    parser.add_argument('--limit-bytes', type=int, default=16384)
     args = parser.parse_args()
     if args.limit_bytes <= 0:
         parser.error('--limit-bytes must be positive')

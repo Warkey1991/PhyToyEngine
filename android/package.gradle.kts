@@ -162,6 +162,23 @@ val auditTasks = listOf("play", "galaxy", "galaxyFull").associateWith { channel 
             val mode = if (storeReady) "store-checked" else "candidate"
             val outputRoot = providers.gradleProperty("packageOutputDir").orNull?.let { file(it) }
                 ?: repository.resolve("release-artifacts/packages")
+            // A later build timestamp does not make a lower versionCode installable
+            // over an earlier release. Check both the default and custom archive.
+            val archiveRoots = setOf(repository.resolve("release-artifacts/packages"), outputRoot)
+            val priorCodes = archiveRoots.flatMap { archiveRoot ->
+                archiveRoot.resolve(channel).listFiles().orEmpty().mapNotNull { directory ->
+                    val previousReport = directory.resolve("packaging-audit.json")
+                    if (!previousReport.isFile) return@mapNotNull null
+                    val previous = JsonSlurper().parse(previousReport) as Map<*, *>
+                    val previousManifest = ((previous["aab"] as? Map<*, *>)?.get("manifest") as? Map<*, *>)
+                    if (previousManifest?.get("application_id") != appId) return@mapNotNull null
+                    previousManifest["version_code"].toString().toLong()
+                }
+            }
+            val highestPriorCode = priorCodes.maxOrNull()
+            check(highestPriorCode == null || code.toLong() >= highestPriorCode) {
+                "Refusing versionCode $code below archived $highestPriorCode for $appId; increase phytoyVersionCode"
+            }
             val output = outputRoot.resolve("$channel/$version-$code-$mode")
             check(output.mkdirs() || output.isDirectory) { "Cannot create package output directory" }
             val artifactBrand = if (channel == "galaxyFull") "PomiCamera" else "ToviCam"

@@ -33,6 +33,24 @@ def elf(alignment=16384, relro_end=16384, load_flags=5, stack_flags=6):
     return header + segments
 
 
+def elf32(alignment=4096, relro_end=4096, load_flags=5, stack_flags=6):
+    header = b"\x7fELF\x01\x01" + b"\0" * 10
+    header += struct.pack("<HHIIIIIHHHHHH", 3, 40, 1, 0, 52, 0, 0, 52, 32, 3, 0, 0, 0)
+    segments = struct.pack("<IIIIIIII", 1, 0, 0, 0, 52 + 32 * 3, 52 + 32 * 3, load_flags, alignment)
+    segments += struct.pack("<IIIIIIII", 0x6474E552, 0, 0, 0, 0, relro_end, 4, 1)
+    segments += struct.pack("<IIIIIIII", 0x6474E551, 0, 0, 0, 0, 0, stack_flags, 16)
+    return header + segments
+
+
+def elf_x86_64(alignment=16384, relro_end=16384):
+    header = b"\x7fELF\x02\x01" + b"\0" * 10
+    header += struct.pack("<HHIQQQIHHHHHH", 3, 62, 1, 0, 64, 0, 0, 64, 56, 3, 0, 0, 0)
+    segments = struct.pack("<IIQQQQQQ", 1, 5, 0, 0, 0, 64 + 56 * 3, 64 + 56 * 3, alignment)
+    segments += struct.pack("<IIQQQQQQ", 0x6474E552, 4, 0, 0, 0, 0, relro_end, 1)
+    segments += struct.pack("<IIQQQQQQ", 0x6474E551, 6, 0, 0, 0, 0, 0, 16)
+    return header + segments
+
+
 class ReleaseGateTest(unittest.TestCase):
     def test_full_edition_rejects_billing_and_network_permissions(self):
         metadata = {"store_channel": "galaxyFull", "permissions": ["android.permission.CAMERA"]}
@@ -65,6 +83,10 @@ class ReleaseGateTest(unittest.TestCase):
 
     def test_elf_valid_16kb(self):
         self.assertEqual(release.elf_audit(elf())["load_alignments"], [16384])
+
+    def test_elf_valid_x86_64_and_armv7(self):
+        self.assertEqual(release.elf_audit(elf_x86_64(), abi="x86_64")["load_alignments"], [16384])
+        self.assertEqual(release.elf_audit(elf32(), abi="armeabi-v7a")["load_alignments"], [4096])
 
     def test_rejects_4kb_elf(self):
         with self.assertRaisesRegex(release.ReleaseError, "LOAD segment"):

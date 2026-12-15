@@ -40,12 +40,13 @@ internal class CameraChrome(context: Context) : FrameLayout(context) {
     val flashMode: View
         get() = flashModeControl
 
+    val display = RetroDisplay(context)
     private val portraitTopChromeDp = maxOf(60, (30f * resources.configuration.fontScale + 24f).toInt())
     private val compactTopChromeDp = maxOf(72, kotlin.math.ceil(Paint().apply {
         textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 22f, resources.displayMetrics)
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     }.fontSpacing / resources.displayMetrics.density).toInt() + 16)
-    val topChromeDp: Int get() = if (compactLayout) compactTopChromeDp else portraitTopChromeDp
+    val topChromeDp: Int get() = if (compactLayout) compactTopChromeDp else portraitTopChromeDp + 20
     val previewTopInsetDp: Int get() = if (compactLayout) topChromeDp else 0
     val previewBottomInsetDp: Int get() = if (compactLayout) bottomChromeDp else bottomChromeDp - styleRailDp
     private val styleCaptionHeightDp = maxOf(13, kotlin.math.ceil(Paint().apply {
@@ -61,6 +62,8 @@ internal class CameraChrome(context: Context) : FrameLayout(context) {
     private val lensSwitchControl = LensSwitchView(context)
     private val focusIndicator = FocusIndicatorView(context)
     private val captureFormat = TextView(context)
+    private val cameraIcon = ImageView(context)
+    private var pixelDimensions = ""
     private val styleTitle = TextView(context)
     private val styleDescription = TextView(context)
     private val styleScroller = HorizontalScrollView(context)
@@ -70,10 +73,18 @@ internal class CameraChrome(context: Context) : FrameLayout(context) {
     private val settingsControl = SettingsControlView(context)
     private val exposureControl = TextView(context)
     private val zoomControl = TextView(context)
+    private val toyControlStrip = LinearLayout(context)
+    private val isoControl = TextView(context)
+    private val focusModeControl = TextView(context)
+    private val videoRecordControl = TextView(context)
+    private val importControl = TextView(context)
+    private val fxControl = TextView(context)
     private val zoomPresets = LinearLayout(context)
     private val zoomPresetControls = linkedMapOf<Float, TextView>()
     private val message = TextView(context)
     private val recoveryAction = TextView(context)
+    private val secondaryAction = TextView(context)
+    private val messageActionsRow = LinearLayout(context)
     private val messagePanel = LinearLayout(context)
     private val flash = View(context)
     private val topScrim = View(context)
@@ -87,6 +98,7 @@ internal class CameraChrome(context: Context) : FrameLayout(context) {
         addView(compactRailContent, LayoutParams(dp(128), LayoutParams.WRAP_CONTENT))
     }
     private val adjustmentPanel = CameraAdjustmentPanel(context)
+    val fxDock = RetroFxDock(context)
     private val unlockControl = TextView(context)
     private val styleControls = linkedMapOf<CameraStyle, StyleChipView>()
     private val clearMessage = Runnable { messagePanel.visibility = INVISIBLE }
@@ -106,6 +118,14 @@ internal class CameraChrome(context: Context) : FrameLayout(context) {
     private var exposureValueListener: ((Int) -> Unit)? = null
     private var zoomValueListener: ((Float) -> Unit)? = null
     private var unlockListener: (() -> Unit)? = null
+    private var isoToggleListener: (() -> Unit)? = null
+    private var focusModeListener: (() -> Unit)? = null
+    private var videoRecordListener: (() -> Unit)? = null
+    private var importListener: (() -> Unit)? = null
+    private var fxClickListener: (() -> Unit)? = null
+    private var iso800Active = false
+    private var focusMode = CameraFocusMode.AUTO
+    private var videoRecording = false
     private var chromeSizeListener: (() -> Unit)? = null
     private var exposureMinimum = 0
     private var exposureMaximum = 0
@@ -119,7 +139,10 @@ internal class CameraChrome(context: Context) : FrameLayout(context) {
     private val clearFirstHint = Runnable { completeFirstUseHint() }
     private var hapticsEnabled = true
 
-    fun setHapticsEnabled(enabled: Boolean) { hapticsEnabled = enabled }
+    fun setHapticsEnabled(enabled: Boolean) {
+        hapticsEnabled = enabled
+        fxDock.setHapticsEnabled(enabled)
+    }
     fun setOnSettingsClickListener(listener: () -> Unit) {
         settingsControl.setOnClickListener { if (!capturing) listener() }
     }
@@ -140,6 +163,7 @@ internal class CameraChrome(context: Context) : FrameLayout(context) {
         recoveryAction.id = R.id.camera_recovery
         addScrims()
         addTopBar()
+        addView(display, LayoutParams(LayoutParams.MATCH_PARENT, dp(20), Gravity.TOP))
         addBottomControls()
         addView(
             focusIndicator,
@@ -150,6 +174,11 @@ internal class CameraChrome(context: Context) : FrameLayout(context) {
             marginStart = dp(16)
             marginEnd = dp(16)
             bottomMargin = dp(bottomChromeDp + 8)
+        })
+        addView(fxDock, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+            marginStart = dp(12)
+            marginEnd = dp(12)
+            bottomMargin = dp(bottomChromeDp + 62)
         })
         addView(compactRailScroll, LayoutParams(dp(128), LayoutParams.MATCH_PARENT, Gravity.END))
 
@@ -180,6 +209,7 @@ internal class CameraChrome(context: Context) : FrameLayout(context) {
         readyStatePublished = true
         cameraReady = ready
         shutterControl.setReady(ready)
+        updateStyleCaption()
         lensSwitchControl.isEnabled = ready && lensSwitchAvailable && !capturing
         lensSwitchControl.alpha = if (lensSwitchControl.isEnabled) 1f else 0.35f
         flashModeControl.isEnabled = ready && flashAvailable && !capturing
@@ -195,6 +225,7 @@ internal class CameraChrome(context: Context) : FrameLayout(context) {
         capturing = true
         hintVisible = false
         adjustmentPanel.dismiss()
+        fxDock.dismiss()
         removeCallbacks(clearMessage)
         shutterControl.setCapturing(true)
         lensSwitchControl.isEnabled = false
@@ -202,17 +233,20 @@ internal class CameraChrome(context: Context) : FrameLayout(context) {
         flashModeControl.isEnabled = false
         flashModeControl.alpha = 0.35f
         updateShutterDescription()
-        showMessage(context.getString(R.string.preparing_capture))
+        display.setPhase("AF")
+        messagePanel.visibility = INVISIBLE
         if (hapticsEnabled) shutterControl.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         updateStyleControlState()
     }
 
-    fun updateCaptureMessage(text: CharSequence) {
-        showMessage(text)
+    fun capturePhase(phase: String) {
+        if (capturing) display.setPhase(phase)
     }
 
     fun finishCapture() {
         capturing = false
+        display.setPhase("")
+        display.sample()
         // The camera can remain ready throughout saving, so finish the progress
         // message here rather than relying on another readiness notification.
         if (recoveryAction.visibility != VISIBLE) {
@@ -282,6 +316,7 @@ internal class CameraChrome(context: Context) : FrameLayout(context) {
     }
 
     fun setZoomRatio(ratio: Float) {
+        display.setZoom(if (selectedStyle.sensorGrid != null) ratio else 1f)
         zoomRatio = ratio
         zoomControl.text = context.getString(R.string.zoom_ratio, ratio)
         zoomControl.contentDescription = context.getString(R.string.camera_adjust_zoom_open, ratio)
@@ -306,8 +341,68 @@ internal class CameraChrome(context: Context) : FrameLayout(context) {
     fun setOnExposureValueSelectedListener(listener: (Int) -> Unit) { exposureValueListener = listener }
     fun setOnZoomValueSelectedListener(listener: (Float) -> Unit) { zoomValueListener = listener }
     fun setOnUnlockStyleClickListener(listener: () -> Unit) { unlockListener = listener }
+    fun setOnIsoToggleListener(listener: () -> Unit) { isoToggleListener = listener }
+    fun setOnFocusModeClickListener(listener: () -> Unit) { focusModeListener = listener }
+    fun setOnVideoRecordClickListener(listener: () -> Unit) { videoRecordListener = listener }
+    fun setOnImportClickListener(listener: () -> Unit) { importListener = listener }
+    fun setOnFxClickListener(listener: () -> Unit) { fxClickListener = listener }
     fun setOnChromeSizeChangedListener(listener: () -> Unit) { chromeSizeListener = listener }
-    fun dismissAdjustment(): Boolean = adjustmentPanel.dismiss()
+
+    fun setRetroFxState(frameMode: RetroFrameMode, lightLeakEnabled: Boolean) {
+        val zh = java.util.Locale.getDefault().language == "zh"
+        val active = frameMode != RetroFrameMode.NONE || lightLeakEnabled
+        fxControl.text = when {
+            frameMode == RetroFrameMode.FILM_35MM && lightLeakEnabled -> if (zh) "35mm·光" else "35mm·L"
+            frameMode == RetroFrameMode.POLAROID && lightLeakEnabled -> if (zh) "拍立得·光" else "INST·L"
+            frameMode == RetroFrameMode.CCD_VIEWFINDER && lightLeakEnabled -> if (zh) "CCD·光" else "CCD·L"
+            frameMode == RetroFrameMode.FILM_35MM -> "35mm"
+            frameMode == RetroFrameMode.POLAROID -> if (zh) "拍立得" else "INST"
+            frameMode == RetroFrameMode.CCD_VIEWFINDER -> if (zh) "CCD框" else "CCD"
+            lightLeakEnabled -> if (zh) "漏光" else "LEAK"
+            else -> if (zh) "相框" else "FX"
+        }
+        fxControl.setTextColor(if (active) ACCENT else PageTopBar.ON_SURFACE)
+    }
+
+    fun setIso800(enabled: Boolean) {
+        iso800Active = enabled
+        isoControl.text = context.getString(if (enabled) R.string.toy_iso_800 else R.string.toy_iso_100)
+        isoControl.setTextColor(if (enabled) ACCENT else PageTopBar.ON_SURFACE)
+    }
+
+    fun setFocusMode(mode: CameraFocusMode) {
+        focusMode = mode
+        focusModeControl.text = context.getString(when (mode) {
+            CameraFocusMode.AUTO -> R.string.toy_focus_auto
+            CameraFocusMode.DISTANT -> R.string.toy_focus_distant
+            CameraFocusMode.MACRO -> R.string.toy_focus_macro
+        })
+        focusModeControl.setTextColor(if (mode == CameraFocusMode.AUTO) PageTopBar.ON_SURFACE else ACCENT)
+    }
+
+    fun setVideoRecording(recording: Boolean, elapsedSeconds: Int = 0) {
+        videoRecording = recording
+        if (recording) fxDock.dismiss()
+        display.setPhase(if (recording) "REC" else "")
+        shutterControl.setRecording(recording)
+        videoRecordControl.text = if (recording) {
+            context.getString(R.string.toy_video_recording, elapsedSeconds / 60, elapsedSeconds % 60)
+        } else {
+            context.getString(R.string.toy_video_8mm)
+        }
+        videoRecordControl.setTextColor(if (recording) 0xFFFF5252.toInt() else PageTopBar.ON_SURFACE)
+        videoRecordControl.background = if (recording) {
+            InsetDrawable(rounded(0xE62A0B0B.toInt(), dp(16).toFloat(), 0xCCFF5252.toInt(), dp(1)), dp(4), dp(8), dp(4), dp(8))
+        } else {
+            compactControlBackground()
+        }
+        updateStyleControlState()
+    }
+    fun dismissAdjustment(): Boolean {
+        val dismissedFx = fxDock.dismiss()
+        val dismissedAdj = adjustmentPanel.dismiss()
+        return dismissedFx || dismissedAdj
+    }
 
     fun showFirstUseHint(onDismiss: () -> Unit) {
         if (!cameraReady || capturing) return
@@ -329,6 +424,9 @@ internal class CameraChrome(context: Context) : FrameLayout(context) {
     }
 
     fun setCaptureSize(width: Int, height: Int) {
+        display.setSize(width, height)
+        pixelDimensions = "${width}×${height}"
+        updateStyleCaption()
         captureMegapixels = width.toLong() * height / 1_000_000.0
         updateCaptureFormat()
     }
@@ -359,10 +457,11 @@ internal class CameraChrome(context: Context) : FrameLayout(context) {
     }
 
     fun setStyle(style: CameraStyle) {
+        if (style != selectedStyle) pixelDimensions = ""
         selectedStyle = style
+        cameraIcon.setImageResource(if (style.sensorGrid != null) R.drawable.ic_sensor_grid else R.drawable.ic_gallery_camera)
         styleTitle.text = style.uiName(context)
         updateStyleCaption()
-        header.contentDescription = style.uiName(context)
         styleControls.forEach { (candidate, control) ->
             val selected = candidate == style
             control.isSelected = selected
@@ -370,6 +469,7 @@ internal class CameraChrome(context: Context) : FrameLayout(context) {
             control.invalidate()
         }
         updateStyleAvailability()
+        isoControl.visibility = if (style.iso800ProfileAsset != null) VISIBLE else GONE
         styleScroller.post {
             styleControls[selectedStyle]?.let { chip ->
                 styleScroller.smoothScrollTo(chip.left - (styleScroller.width - chip.width) / 2, 0)
@@ -398,9 +498,15 @@ internal class CameraChrome(context: Context) : FrameLayout(context) {
     }
 
     private fun updateStyleCaption() {
-        styleDescription.text = selectedStyle.uiTagline(context)
+        val sensor = selectedStyle.sensorGrid != null
+        styleDescription.text = if (sensor) {
+            val label = context.getString(R.string.virtual_sensor)
+            if (cameraReady && pixelDimensions.isNotEmpty()) "$pixelDimensions · $label" else label
+        } else selectedStyle.uiTagline(context)
+        header.contentDescription = "${selectedStyle.uiName(context)}, ${styleDescription.text}"
         styleDescription.setTextColor(if (stylePreviewOnly) ACCENT else ToviTheme.MUTED)
         unlockControl.visibility = if (stylePreviewOnly) VISIBLE else GONE
+        toyControlStrip.visibility = if (stylePreviewOnly) GONE else VISIBLE
         captureFormat.visibility = GONE
         if (compactLayout && styleStrip.layoutParams != null) {
             styleStrip.layoutParams = (styleStrip.layoutParams as LayoutParams).apply { marginEnd = dp(sideChromeDp + if (stylePreviewOnly) 128 else 0) }
@@ -417,16 +523,24 @@ internal class CameraChrome(context: Context) : FrameLayout(context) {
 
     private fun updateStyleControlState() {
         styleControls.values.forEach { control ->
-            control.isEnabled = cameraReady && !capturing
+            control.isEnabled = cameraReady && !capturing && !videoRecording
             control.alpha = if (control.isEnabled) 1f else 0.45f
         }
         exposureControl.isEnabled = cameraReady && !capturing && exposureSupported
         exposureControl.alpha = if (exposureControl.isEnabled) 1f else 0.35f
         zoomControl.isEnabled = cameraReady && !capturing && maximumZoom > minimumZoom
         zoomControl.alpha = if (zoomControl.isEnabled) 1f else 0.35f
-        unlockControl.isEnabled = !capturing
-        settingsControl.isEnabled = !capturing
-        header.isEnabled = !capturing
+        isoControl.isEnabled = cameraReady && !capturing && !videoRecording
+        isoControl.alpha = if (isoControl.isEnabled) 1f else 0.35f
+        focusModeControl.isEnabled = cameraReady && !capturing
+        focusModeControl.alpha = if (focusModeControl.isEnabled) 1f else 0.35f
+        videoRecordControl.isEnabled = (cameraReady && !capturing) || videoRecording
+        videoRecordControl.alpha = if (videoRecordControl.isEnabled) 1f else 0.35f
+        importControl.isEnabled = !capturing && !videoRecording
+        importControl.alpha = if (importControl.isEnabled) 1f else 0.35f
+        unlockControl.isEnabled = !capturing && !videoRecording
+        settingsControl.isEnabled = !capturing && !videoRecording
+        header.isEnabled = !capturing && !videoRecording
         updateZoomPresetState()
     }
 
@@ -466,8 +580,11 @@ internal class CameraChrome(context: Context) : FrameLayout(context) {
         message.text = text
         message.maxLines = 5
         messagePanel.visibility = VISIBLE
+        messageActionsRow.visibility = GONE
         recoveryAction.visibility = GONE
         recoveryAction.setOnClickListener(null)
+        secondaryAction.visibility = GONE
+        secondaryAction.setOnClickListener(null)
         if (temporary) {
             postDelayed(clearMessage, messageTimeoutMillis())
         }
@@ -475,10 +592,36 @@ internal class CameraChrome(context: Context) : FrameLayout(context) {
 
     fun showRecoveryMessage(text: CharSequence, actionLabel: CharSequence, action: () -> Unit) {
         showMessage(text)
+        messageActionsRow.visibility = VISIBLE
         recoveryAction.text = actionLabel
         recoveryAction.contentDescription = actionLabel
         recoveryAction.visibility = VISIBLE
         recoveryAction.setOnClickListener { action() }
+    }
+
+    fun showVideoSavedBanner(text: CharSequence, onPlay: () -> Unit, onShare: () -> Unit) {
+        val zh = java.util.Locale.getDefault().language == "zh"
+        showMessage(text, temporary = false)
+        messageActionsRow.visibility = VISIBLE
+        recoveryAction.text = if (zh) "▶ 立即播放" else "▶ Play"
+        recoveryAction.contentDescription = recoveryAction.text
+        recoveryAction.visibility = VISIBLE
+        recoveryAction.setOnClickListener {
+            if (hapticsEnabled) it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            removeCallbacks(clearMessage)
+            messagePanel.visibility = INVISIBLE
+            onPlay()
+        }
+        secondaryAction.text = if (zh) "↗ 分享视频" else "↗ Share"
+        secondaryAction.contentDescription = secondaryAction.text
+        secondaryAction.visibility = VISIBLE
+        secondaryAction.setOnClickListener {
+            if (hapticsEnabled) it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            removeCallbacks(clearMessage)
+            messagePanel.visibility = INVISIBLE
+            onShare()
+        }
+        postDelayed(clearMessage, 7_500L)
     }
 
     fun showThumbnail(bitmap: Bitmap) {
@@ -493,8 +636,11 @@ internal class CameraChrome(context: Context) : FrameLayout(context) {
 
     fun flashCapture() {
         flash.animate().cancel()
-        flash.alpha = 0.82f
-        flash.animate().alpha(0f).setDuration(240L).start()
+        capturePhase("SHOT")
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled()) return
+        flash.setBackgroundColor(Color.BLACK)
+        flash.alpha = 0.92f
+        flash.animate().alpha(0f).setDuration(105L).start()
     }
 
     private fun addScrims() {
@@ -534,7 +680,7 @@ internal class CameraChrome(context: Context) : FrameLayout(context) {
             accessibilityDelegate = buttonAccessibilityDelegate()
             setOnClickListener { if (!capturing) unlockListener?.invoke() }
         }
-        header.addView(ImageView(context).apply {
+        header.addView(cameraIcon.apply {
             setImageResource(R.drawable.ic_gallery_camera)
             imageTintList = ColorStateList.valueOf(ACCENT)
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -573,7 +719,7 @@ internal class CameraChrome(context: Context) : FrameLayout(context) {
         }
         addView(settingsControl, LayoutParams(dp(48), dp(48), Gravity.TOP or Gravity.END).apply {
             marginEnd = dp(8)
-            topMargin = dp((topChromeDp - 48) / 2)
+            topMargin = dp(if (compactLayout) 2 else 24)
         })
         flashModeControl.apply {
             contentDescription = context.getString(R.string.flash_control_description)
@@ -583,7 +729,46 @@ internal class CameraChrome(context: Context) : FrameLayout(context) {
         }
         addView(flashModeControl, LayoutParams(dp(48), dp(48), Gravity.TOP or Gravity.END).apply {
             marginEnd = dp(60)
-            topMargin = dp((topChromeDp - 48) / 2)
+            topMargin = dp(if (compactLayout) 2 else 24)
+        })
+        fun styleToyPill(view: TextView, label: String, onClick: () -> Unit) {
+            view.apply {
+                text = label
+                textSize = 12f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setTextColor(PageTopBar.ON_SURFACE)
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+                minimumWidth = dp(48)
+                setPadding(dp(14), 0, dp(14), 0)
+                background = compactControlBackground()
+                isClickable = true
+                isFocusable = true
+                accessibilityDelegate = buttonAccessibilityDelegate()
+                setOnClickListener {
+                    if (isEnabled) {
+                        if (hapticsEnabled) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        onClick()
+                    }
+                }
+            }
+        }
+        styleToyPill(isoControl, context.getString(R.string.toy_iso_100)) { isoToggleListener?.invoke() }
+        styleToyPill(focusModeControl, context.getString(R.string.toy_focus_auto)) { focusModeListener?.invoke() }
+        styleToyPill(videoRecordControl, context.getString(R.string.toy_video_8mm)) { videoRecordListener?.invoke() }
+        val importLabel = if (java.util.Locale.getDefault().language == "zh") "导入" else context.getString(R.string.toy_import)
+        styleToyPill(importControl, importLabel) { importListener?.invoke() }
+        toyControlStrip.apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(isoControl, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)))
+            addView(focusModeControl, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)))
+            addView(videoRecordControl, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)))
+            addView(importControl, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)))
+        }
+        addView(toyControlStrip, LayoutParams(LayoutParams.WRAP_CONTENT, dp(48), Gravity.TOP or Gravity.START).apply {
+            marginStart = dp(12)
+            topMargin = dp(topChromeDp + 8)
         })
     }
 
@@ -626,6 +811,10 @@ internal class CameraChrome(context: Context) : FrameLayout(context) {
                 id = when (style) {
                     CameraStyle.HARINEZUMI_2PP -> R.id.style_dh_color
                     CameraStyle.HARINEZUMI_2PP_MONO -> R.id.style_dh_mono
+                    CameraStyle.AGFA_505 -> R.id.style_agfa_505
+                    CameraStyle.PIENI_8 -> R.id.style_pieni_8
+                    CameraStyle.CCD_2003 -> R.id.style_ccd_2003
+                    CameraStyle.CLASSIC_NC -> R.id.style_classic_nc
                     CameraStyle.DIGITAL_01 -> R.id.style_digital
                     CameraStyle.PLASTIC_82 -> R.id.style_plastic
                     CameraStyle.STREET_84 -> R.id.style_street
@@ -691,6 +880,33 @@ internal class CameraChrome(context: Context) : FrameLayout(context) {
             bottomMargin = dp(bottomChromeDp + 8)
         })
 
+        fxControl.apply {
+            text = if (java.util.Locale.getDefault().language == "zh") "相框" else "FX"
+            contentDescription = if (java.util.Locale.getDefault().language == "zh") "复古相框与漏光特效" else "Retro frame and light leak effects"
+            setTextColor(PageTopBar.ON_SURFACE)
+            textSize = 11.5f
+            gravity = Gravity.CENTER
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            includeFontPadding = false
+            setPadding(dp(12), 0, dp(12), 0)
+            minWidth = dp(56)
+            background = compactControlBackground()
+            isClickable = true
+            isFocusable = true
+            accessibilityDelegate = buttonAccessibilityDelegate()
+            setOnClickListener {
+                if (!capturing && !videoRecording) {
+                    if (hapticsEnabled) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    adjustmentPanel.dismiss()
+                    fxClickListener?.invoke()
+                }
+            }
+        }
+        addView(fxControl, LayoutParams(LayoutParams.WRAP_CONTENT, dp(48), Gravity.BOTTOM or Gravity.END).apply {
+            marginEnd = dp(12)
+            bottomMargin = dp(bottomChromeDp + 8)
+        })
+
         exposureControl.apply {
             text = context.getString(R.string.exposure_value, 0.0)
             contentDescription = context.getString(R.string.exposure_control_description)
@@ -734,14 +950,32 @@ internal class CameraChrome(context: Context) : FrameLayout(context) {
         }
         recoveryAction.apply {
             setTextColor(ACCENT)
-            textSize = 14f
+            textSize = 13f
             typeface = Typeface.create("sans", Typeface.BOLD)
             gravity = Gravity.CENTER
-            setPadding(dp(18), 0, dp(18), 0)
-            minWidth = dp(120)
-            background = touchBackground(0x14FFFFFF, dp(12).toFloat())
+            setPadding(dp(16), 0, dp(16), 0)
+            minWidth = dp(96)
+            background = touchBackground(0x1EFFFFFF, dp(12).toFloat())
             visibility = GONE
             isFocusable = true
+        }
+        secondaryAction.apply {
+            setTextColor(ToviTheme.TEXT)
+            textSize = 13f
+            typeface = Typeface.create("sans", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(dp(16), 0, dp(16), 0)
+            minWidth = dp(96)
+            background = touchBackground(0x14FFFFFF, dp(12).toFloat(), 0x33FFFFFF)
+            visibility = GONE
+            isFocusable = true
+        }
+        messageActionsRow.apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            visibility = GONE
+            addView(recoveryAction, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(40)))
+            addView(secondaryAction, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(40)).apply { marginStart = dp(10) })
         }
         messagePanel.apply {
             orientation = LinearLayout.VERTICAL
@@ -750,12 +984,12 @@ internal class CameraChrome(context: Context) : FrameLayout(context) {
             background = rounded(0xF2151515.toInt(), dp(14).toFloat(), 0x24FFFFFF, dp(1))
             visibility = INVISIBLE
             addView(message, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-            addView(recoveryAction, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)))
+            addView(messageActionsRow, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
         }
         addView(messagePanel, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
-            marginStart = dp(24)
-            marginEnd = dp(24)
-            bottomMargin = dp(bottomChromeDp + 12)
+            marginStart = dp(20)
+            marginEnd = dp(20)
+            bottomMargin = dp(bottomChromeDp + 62)
         })
 
         updateShutterDescription()
@@ -903,13 +1137,16 @@ internal class CameraChrome(context: Context) : FrameLayout(context) {
         compactRailScroll.visibility = GONE
         styleTitle.maxLines = if (compactLayout) 1 else 2
         topScrim.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(topChromeDp), Gravity.TOP)
+        display.layoutParams = (display.layoutParams as LayoutParams).apply {
+            topMargin = dp(if (compactLayout) compactTopChromeDp - 20 else 0)
+        }
         header.layoutParams = (header.layoutParams as LayoutParams).apply {
-            this.width = minOf((this@CameraChrome.width - paddingLeft - paddingRight - dp(112)).coerceAtLeast(dp(100)), dp((166 * resources.configuration.fontScale).toInt()))
+            this.width = minOf((this@CameraChrome.width - paddingLeft - paddingRight - dp(112)).coerceAtLeast(dp(100)), dp(((if (selectedStyle.sensorGrid != null) 192 else 166) * resources.configuration.fontScale).toInt()))
             height = maxOf(dp(48), header.minimumHeight)
-            topMargin = dp(4)
+            topMargin = dp(if (compactLayout) 2 else 24)
         }
         listOf(settingsControl, flashModeControl).forEach { control ->
-            control.layoutParams = (control.layoutParams as LayoutParams).apply { topMargin = dp((topChromeDp - 48) / 2) }
+            control.layoutParams = (control.layoutParams as LayoutParams).apply { topMargin = dp(if (compactLayout) 2 else 24) }
         }
         bottomScrim.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(bottomChromeDp), Gravity.BOTTOM)
         sideScrim.visibility = if (compactLayout) VISIBLE else GONE
@@ -966,15 +1203,30 @@ internal class CameraChrome(context: Context) : FrameLayout(context) {
             place(shutterControl, shutterSize + 8, shutterSize + 8, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 4)
             place(exposureControl, 100, 48, Gravity.TOP or Gravity.END, 0, end = 12)
             (exposureControl.layoutParams as LayoutParams).topMargin = dp(topChromeDp + 8)
+            toyControlStrip.layoutParams = (toyControlStrip.layoutParams as LayoutParams).apply {
+                topMargin = dp(topChromeDp + 8)
+                marginStart = dp(12)
+            }
             place(zoomControl, 90, 48, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, bottomChromeDp + if (zoomPresetControls.isEmpty()) 8 else 62)
             zoomPresets.layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, dp(48), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(bottomChromeDp + 8) }
+            fxControl.layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, dp(48), Gravity.BOTTOM or Gravity.END).apply {
+                marginEnd = dp(12)
+                bottomMargin = dp(bottomChromeDp + 8)
+            }
+            fxControl.visibility = VISIBLE
             place(unlockControl, 110, 48, Gravity.TOP or Gravity.START, 0, start = 12)
             (unlockControl.layoutParams as LayoutParams).topMargin = dp(topChromeDp + 8)
             place(thumbnail, 56, 56, Gravity.BOTTOM or Gravity.START, thumbnailBottom, start = 24)
             place(lensSwitchControl, 56, 56, Gravity.BOTTOM or Gravity.END, thumbnailBottom, end = 24)
         }
-        listOf(messagePanel, metrics).forEach { view ->
-            view.layoutParams = (view.layoutParams as LayoutParams).apply { bottomMargin = dp(bottomChromeDp + 12) }
+        messagePanel.layoutParams = (messagePanel.layoutParams as LayoutParams).apply {
+            bottomMargin = dp(bottomChromeDp + if (compactLayout) 12 else 62)
+        }
+        metrics.layoutParams = (metrics.layoutParams as LayoutParams).apply {
+            bottomMargin = dp(bottomChromeDp + 12)
+        }
+        fxDock.layoutParams = (fxDock.layoutParams as LayoutParams).apply {
+            bottomMargin = dp(bottomChromeDp + if (compactLayout) 12 else 62)
         }
         updateAdjustmentPanelBounds()
         updateStyleCaption()
@@ -988,7 +1240,8 @@ internal class CameraChrome(context: Context) : FrameLayout(context) {
         zoomPresets.removeAllViews()
         zoomPresetControls.clear()
         if (minimumZoom > 0f && maximumZoom > minimumZoom) {
-            listOf(0.5f, 1f, 2f).filter { it >= minimumZoom && it <= maximumZoom }.forEach { value ->
+            val stops = if (selectedStyle.sensorGrid != null) listOf(1f, 2f, 4f) else listOf(0.5f, 1f, 2f)
+            stops.filter { it >= minimumZoom && it <= maximumZoom }.forEach { value ->
                 val button = TextView(context).apply {
                     text = if (value == 0.5f) "0.5×" else "${value.toInt()}×"
                     textSize = 12.5f
@@ -1003,6 +1256,7 @@ internal class CameraChrome(context: Context) : FrameLayout(context) {
                     contentDescription = context.getString(R.string.camera_adjust_zoom_value, value)
                     setOnClickListener {
                         if (cameraReady && !capturing) {
+                            if (hapticsEnabled) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                             if (kotlin.math.abs(value - zoomRatio) < 0.015f) {
                                 adjustmentPanel.showZoom(zoomRatio, minimumZoom, maximumZoom) { zoomValueListener?.invoke(it) }
                                 updateAdjustmentPanelBounds()
@@ -1347,6 +1601,8 @@ internal class CameraChrome(context: Context) : FrameLayout(context) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private var ready = false
         private var capturing = false
+        private var recording = false
+        private val stopSquare = RectF()
         private val animatedProgress = android.provider.Settings.Global.getFloat(
             context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f,
         ) > 0f
@@ -1358,8 +1614,15 @@ internal class CameraChrome(context: Context) : FrameLayout(context) {
 
         fun setReady(value: Boolean) {
             ready = value
-            isEnabled = value && !capturing
-            alpha = if (value) 1f else 0.48f
+            isEnabled = (value && !capturing) || recording
+            alpha = if (value || recording) 1f else 0.48f
+            invalidate()
+        }
+
+        fun setRecording(value: Boolean) {
+            recording = value
+            isEnabled = (ready && !capturing) || recording
+            alpha = if (ready || recording) 1f else 0.48f
             invalidate()
         }
 
@@ -1386,12 +1649,23 @@ internal class CameraChrome(context: Context) : FrameLayout(context) {
             val radius = minOf(width, height) / 2f
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = radius * 0.075f
-            paint.color = if (isPressed) 0xFFFFE08A.toInt() else ACCENT
+            paint.color = when {
+                recording -> 0xFFFF5252.toInt()
+                isPressed -> 0xFFFFE08A.toInt()
+                else -> ACCENT
+            }
             canvas.drawCircle(centerX, centerY, radius * 0.91f, paint)
 
             paint.style = Paint.Style.FILL
-            paint.color = if (isPressed) 0xFFDDE0E5.toInt() else 0xFFF5F6FA.toInt()
-            canvas.drawCircle(centerX, centerY, radius * if (capturing) 0.62f else 0.78f, paint)
+            if (recording) {
+                paint.color = if (isPressed) 0xFFD32F2F.toInt() else 0xFFFF5252.toInt()
+                val half = radius * 0.36f
+                stopSquare.set(centerX - half, centerY - half, centerX + half, centerY + half)
+                canvas.drawRoundRect(stopSquare, radius * 0.14f, radius * 0.14f, paint)
+            } else {
+                paint.color = if (isPressed) 0xFFDDE0E5.toInt() else 0xFFF5F6FA.toInt()
+                canvas.drawCircle(centerX, centerY, radius * if (capturing) 0.62f else 0.78f, paint)
+            }
 
             if (capturing) {
                 paint.style = Paint.Style.STROKE

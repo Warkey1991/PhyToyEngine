@@ -69,6 +69,22 @@ internal object CameraArtworkCache {
         val resources = context.applicationContext.resources
         worker.execute {
             val image = cache.get(key) ?: runCatching {
+                val photorealRes = when (key.style) {
+                    CameraStyle.AGFA_505 -> R.drawable.camera_art_agfa_505
+                    CameraStyle.PIENI_8 -> R.drawable.camera_art_pieni_8
+                    CameraStyle.CCD_2003 -> R.drawable.camera_art_ccd_2003
+                    CameraStyle.CLASSIC_NC -> R.drawable.camera_art_classic_nc
+                    else -> null
+                }
+                if (photorealRes != null && (key.mode == "card" || key.mode == "hero")) {
+                    return@runCatching BitmapFactory.decodeResource(
+                        resources,
+                        photorealRes,
+                        BitmapFactory.Options().apply {
+                            inSampleSize = if (key.mode == "card") 2 else 1
+                        },
+                    )
+                }
                 val (resource, region) = region(key)
                 resources.openRawResource(resource).use { stream ->
                     val decoder = BitmapRegionDecoder.newInstance(stream, false)
@@ -122,6 +138,8 @@ internal object CameraArtworkCache {
             when (key.style) {
                 CameraStyle.HARINEZUMI_2PP -> R.drawable.camera_art_dh_color
                 CameraStyle.HARINEZUMI_2PP_MONO -> R.drawable.camera_art_dh_mono
+                CameraStyle.AGFA_505 -> R.drawable.camera_art_digital
+                CameraStyle.PIENI_8 -> R.drawable.camera_art_dh_color
                 CameraStyle.DIGITAL_01 -> R.drawable.camera_art_digital
                 else -> R.drawable.camera_art_fisheye
             } to Rect(0, 0, 752, 752)
@@ -129,6 +147,8 @@ internal object CameraArtworkCache {
         else -> R.drawable.design_plastic_reference to when (key.style) {
             CameraStyle.HARINEZUMI_2PP -> Rect(32, 1137, 180, 1281)
             CameraStyle.HARINEZUMI_2PP_MONO -> Rect(215, 1137, 360, 1281)
+            CameraStyle.AGFA_505 -> Rect(398, 1137, 545, 1281)
+            CameraStyle.PIENI_8 -> Rect(32, 1137, 180, 1281)
             CameraStyle.DIGITAL_01 -> Rect(398, 1137, 545, 1281)
             else -> error("Unsupported decorative region")
         }

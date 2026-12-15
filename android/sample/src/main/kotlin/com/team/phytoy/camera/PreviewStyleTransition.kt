@@ -14,6 +14,13 @@ import android.view.animation.AccelerateDecelerateInterpolator
 
 /** Display-only transition. The TextureView is resized once by the host, never on animation frames. */
 internal class PreviewStyleTransition(context: Context, private val preview: View) : View(context) {
+    private var body = ""
+    private val module = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xffffcb51.toInt()
+        typeface = android.graphics.Typeface.create("monospace", android.graphics.Typeface.BOLD)
+        textAlign = Paint.Align.CENTER
+        textSize = resources.displayMetrics.density * 17f
+    }
     private var generation = 0
     private var fadeOut: ValueAnimator? = null
     private var frameMotion: ValueAnimator? = null
@@ -45,9 +52,10 @@ internal class PreviewStyleTransition(context: Context, private val preview: Vie
         setWillNotDraw(false)
     }
 
-    fun begin(oldAspect: Float, newAspect: Float, commit: () -> Unit) {
+    fun begin(oldAspect: Float, newAspect: Float, code: String, commit: () -> Unit) {
         cancel()
         val token = generation
+        body = code
         fromAspect = oldAspect
         toAspect = newAspect
         progress = 0f
@@ -114,6 +122,7 @@ internal class PreviewStyleTransition(context: Context, private val preview: Vie
     fun onFrameReady() {
         if (!isAwaitingFrame) return
         frameReady = true
+        invalidate()
         Log.i("ToviCamUi", "Style transition received new presented frame")
         revealIfReady(generation)
     }
@@ -176,6 +185,20 @@ internal class PreviewStyleTransition(context: Context, private val preview: Vie
         canvas.drawRect(0f, frame.bottom, width.toFloat(), height.toFloat(), mask)
         canvas.drawRect(0f, frame.top, frame.left, frame.bottom, mask)
         canvas.drawRect(frame.right, frame.top, width.toFloat(), frame.bottom, mask)
+        if (!frameReady && motionEnabled) {
+            val unit = resources.displayMetrics.density
+            val x = frame.centerX()
+            val y = frame.centerY()
+            val step = ((android.os.SystemClock.uptimeMillis() / 80) % 6).toInt()
+            canvas.drawText(body, x, y, module)
+            for (i in 0..5) {
+                val left = x + (i - 3) * 10f * unit
+                module.alpha = if (i <= step) 255 else 65
+                canvas.drawRect(left, y + 9 * unit, left + 8 * unit, y + 12 * unit, module)
+            }
+            module.alpha = 255
+            postInvalidateDelayed(80)
+        }
         val inset = border.strokeWidth / 2f
         canvas.drawRect(frame.left + inset, frame.top + inset, frame.right - inset, frame.bottom - inset, border)
     }

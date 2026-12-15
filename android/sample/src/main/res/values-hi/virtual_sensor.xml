@@ -1,0 +1,5 @@
+<resources>
+    <string name="virtual_sensor">वर्चुअल सेंसर</string>
+    <string name="sensor_iso_hint">ISO 100 में साफ़ तस्वीर · ISO 800 में ज़्यादा नॉइज़</string>
+    <string name="inspect_pixels">पिक्सेल देखें</string>
+</resources>

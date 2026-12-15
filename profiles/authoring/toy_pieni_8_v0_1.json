@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "kind": "toy",
+  "id": "phytoy.toy.pieni_8",
+  "version": "0.1.0",
+  "capture_medium_family": "digital_sensor_v1",
+  "provenance": {
+    "profile_type": "designed",
+    "calibration_status": "public_sample_approximation",
+    "target_name": "PIENI 8 ultra-mini 8mm toy digital camera study",
+    "source": "Public owner photographs and reviews on hendigi.com (Kenko Tokina PIENI 8)",
+    "created_utc": "2026-12-10T00:00:00Z",
+    "license": "MIT",
+    "notes": [
+      "Inspired by the ultra-miniature 1.22 MP 8mm-style toy digital camera PIENI 8: soft plastic optics, warm vintage amber cast, pronounced tiny-sensor noise, and nostalgic 8mm highlight rolloff.",
+      "All optical, matrix and electron-domain values are engineering hypotheses, not measured hardware specifications."
+    ]
+  },
+  "optics": {
+    "distortion": [0.022, -0.006, 0, 0],
+    "ca_scale": [1.0022, 1, 0.9980],
+    "vignette": [
+      [0.14, 0.04],
+      [0.15, 0.042],
+      [0.165, 0.048]
+    ],
+    "psf": {
+      "bases": [
+        [
+          [0.0, 0.0, 0.0, 0.0, 0.0],
+          [0.0, 0.0, 0.0, 0.0, 0.0],
+          [0.0, 0.0, 1.0, 0.0, 0.0],
+          [0.0, 0.0, 0.0, 0.0, 0.0],
+          [0.0, 0.0, 0.0, 0.0, 0.0]
+        ],
+        [
+          [0.003, 0.0133, 0.0219, 0.0133, 0.003],
+          [0.0133, 0.0596, 0.0983, 0.0596, 0.0133],
+          [0.0219, 0.0983, 0.1621, 0.0983, 0.0219],
+          [0.0133, 0.0596, 0.0983, 0.0596, 0.0133],
+          [0.003, 0.0133, 0.0219, 0.0133, 0.003]
+        ]
+      ],
+      "coefficients": [
+        [
+          [[0.16, 0.34, 0.16], [0.34, 0.54, 0.34], [0.16, 0.34, 0.16]],
+          [[0.16, 0.34, 0.16], [0.34, 0.54, 0.34], [0.16, 0.34, 0.16]],
+          [[0.16, 0.34, 0.16], [0.34, 0.54, 0.34], [0.16, 0.34, 0.16]]
+        ],
+        [
+          [[0.84, 0.66, 0.84], [0.66, 0.46, 0.66], [0.84, 0.66, 0.84]],
+          [[0.84, 0.66, 0.84], [0.66, 0.46, 0.66], [0.84, 0.66, 0.84]],
+          [[0.84, 0.66, 0.84], [0.66, 0.46, 0.66], [0.84, 0.66, 0.84]]
+        ]
+      ]
+    }
+  },
+  "sensor": {
+    "cfa": "RGGB",
+    "scene_to_sensor": [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+    "exposure_scale_e": 4400,
+    "full_well_e": 4300,
+    "conversion_gain_e_per_dn": 1.08,
+    "black_level_dn": 64,
+    "white_level_dn": 4095,
+    "adc_bits": 12,
+    "read_noise_e": 13.0,
+    "row_noise_e": 1.6,
+    "column_noise_e": 0.85,
+    "prnu_sigma": 0.01,
+    "dsnu_e": 1.4,
+    "profile_seed": 800001
+  },
+  "isp": {
+    "white_balance": [1.055, 1.012, 0.945],
+    "sensor_to_rec2020": [
+      [1.18, -0.10, -0.08],
+      [-0.04, 1.12, -0.08],
+      [-0.06, 0.04, 1.02]
+    ],
+    "tone_curve": [
+      [0, 0.004],
+      [0.02, 0.012],
+      [0.07, 0.048],
+      [0.20, 0.19],
+      [0.44, 0.51],
+      [0.70, 0.87],
+      [0.86, 1],
+      [1.2, 1]
+    ],
+    "denoise_sigma": 0.38,
+    "sharpen_amount": 0.06,
+    "sharpen_radius": 0.75
+  },
+  "reference_sampling": {
+    "width": 1280,
+    "height": 960
+  }
+}

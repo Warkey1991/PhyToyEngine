@@ -7,13 +7,13 @@
 #define PREVIEW_UNROLL
 #endif
 
-layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 layout(std430, set = 0, binding = 0) readonly buffer InputBuffer { float input_pixels[]; };
 layout(std430, set = 0, binding = 1) writeonly buffer OutputBuffer { float output_pixels[]; };
 layout(std430, set = 0, binding = 2) buffer AuxBuffer { float aux_pixels[]; };
 layout(std430, set = 0, binding = 3) readonly buffer ParameterBuffer { float parameters[]; };
 
-const int LOCAL_WIDTH = 16;
+const int LOCAL_WIDTH = 8;
 // Full-size capture keeps the default. Preview specializes only the tile halo;
 // all distortion, interpolation and PSF arithmetic stays identical.
 layout(constant_id = 0) const int MAX_PSF_RADIUS = 4;

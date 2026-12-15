@@ -4,7 +4,14 @@ package com.team.phytoy.camera
 internal object StyleProducts {
     const val PURCHASE_OPTION_ID = "unlock"
     const val ALL_CAMERAS_PRODUCT_ID = "camera_all_lifetime"
-    val freeStyles: Set<CameraStyle> = setOf(CameraStyle.HARINEZUMI_2PP, CameraStyle.HARINEZUMI_2PP_MONO)
+    val freeStyles: Set<CameraStyle> = setOf(
+        CameraStyle.HARINEZUMI_2PP,
+        CameraStyle.HARINEZUMI_2PP_MONO,
+        CameraStyle.AGFA_505,
+        CameraStyle.PIENI_8,
+        CameraStyle.CCD_2003,
+        CameraStyle.CLASSIC_NC,
+    )
     val productIds: Map<CameraStyle, String> = linkedMapOf(
         CameraStyle.DIGITAL_01 to "camera_digital_01",
         CameraStyle.PLASTIC_82 to "camera_plastic_82",

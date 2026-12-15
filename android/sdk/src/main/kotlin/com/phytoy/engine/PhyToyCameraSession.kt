@@ -22,9 +22,10 @@ class PhyToyCameraSession private constructor(
     private val normalProcessingFrameRate: Int,
     private val previewWidth: Int,
     private val previewHeight: Int,
-    private val stillCaptureWidth: Int,
-    private val stillCaptureHeight: Int,
+    val stillCaptureWidth: Int,
+    val stillCaptureHeight: Int,
     private val outputRotationDegrees: Int,
+    val isCpuFallback: Boolean,
 ) : Closeable {
 
     private val lifecycleLock = Any()
@@ -67,6 +68,7 @@ class PhyToyCameraSession private constructor(
         val height: Int,
         val rotationDegrees: Int,
         val argb8888: IntArray,
+        val originalArgb8888: IntArray? = null,
     )
 
     fun snapshot(): Snapshot {
@@ -144,6 +146,7 @@ class PhyToyCameraSession private constructor(
      */
     fun captureStillFrame(
         timeoutMillis: Int = DEFAULT_CAPTURE_TIMEOUT_MILLIS,
+        captureOriginal: Boolean = false,
         trigger: () -> Unit,
     ): CapturedFrame {
         require(timeoutMillis in 250..MAXIMUM_CAPTURE_TIMEOUT_MILLIS) {
@@ -152,15 +155,18 @@ class PhyToyCameraSession private constructor(
         check(Looper.myLooper() != Looper.getMainLooper()) {
             "captureStillFrame must run off the main thread"
         }
+        var originalPixels: IntArray? = null
         val pixels = synchronized(captureCallLock) {
             val handle = synchronized(lifecycleLock) {
                 check(nativeHandle != 0L) { "Camera session is closed" }
                 nativeHandle
             }
-            val requestId = nativeBeginStillCapture(handle)
+            val requestId = nativeBeginStillCapture(handle, captureOriginal)
             try {
                 trigger()
-                nativeAwaitCapture(handle, requestId, timeoutMillis)
+                val rendered = nativeAwaitCapture(handle, requestId, timeoutMillis)
+                if (captureOriginal) originalPixels = nativeConsumeOriginalPixels(handle)
+                rendered
             } catch (exception: Throwable) {
                 nativeCancelCapture(handle)
                 throw exception
@@ -174,6 +180,7 @@ class PhyToyCameraSession private constructor(
             height = stillCaptureHeight,
             rotationDegrees = outputRotationDegrees,
             argb8888 = pixels,
+            originalArgb8888 = originalPixels?.takeIf { it.size == pixels.size },
         )
     }
 
@@ -305,9 +312,16 @@ class PhyToyCameraSession private constructor(
             thermalAdaptive: Boolean = true,
             hostProfileAsset: String = "host_generic_srgb.ptp",
             toyProfileAsset: String = "toy_phytoy_digital_01_v1_2.ptp",
+            preferCpuFallback: Boolean = false,
+            sensorWidth: Int = 0,
+            sensorHeight: Int = 0,
         ): PhyToyCameraSession {
             validateDimensions(width, height, "Preview")
             validateDimensions(stillWidth, stillHeight, "Still capture")
+            if (sensorWidth != 0 || sensorHeight != 0) {
+                validateDimensions(sensorWidth, sensorHeight, "Sensor")
+                require(sensorWidth <= minOf(width, stillWidth) && sensorHeight <= minOf(height, stillHeight))
+            }
             require(maxImages in 3..16) { "maxImages must be in 3..16 for bounded asynchronous processing" }
             require(processingFrameRateLimit in 1..60) {
                 "processingFrameRateLimit must be in 1..60"
@@ -327,8 +341,11 @@ class PhyToyCameraSession private constructor(
                 maxImages,
                 outputSurface,
                 outputRotationDegrees,
+                preferCpuFallback,
+                sensorWidth, sensorHeight,
             )
             check(handle != 0L) { "Unable to create native PhyToy Camera2 session" }
+            val cpuFallback = nativeIsCpuFallback(handle)
             var session: PhyToyCameraSession? = null
             var input: Surface? = null
             var stillInput: Surface? = null
@@ -344,11 +361,12 @@ class PhyToyCameraSession private constructor(
                     surface,
                     stillSurface,
                     processingFrameRateLimit,
-                    width,
-                    height,
-                    stillWidth,
-                    stillHeight,
+                    sensorWidth.takeIf { it > 0 } ?: width,
+                    sensorHeight.takeIf { it > 0 } ?: height,
+                    sensorWidth.takeIf { it > 0 } ?: stillWidth,
+                    sensorHeight.takeIf { it > 0 } ?: stillHeight,
                     outputRotationDegrees,
+                    cpuFallback,
                 ).also {
                     session = it
                     it.attachThermalControl(context.applicationContext, thermalAdaptive)
@@ -362,6 +380,22 @@ class PhyToyCameraSession private constructor(
                 }
                 throw exception
             }
+        }
+
+        @JvmStatic
+        fun renderArgb(
+            context: Context,
+            argb8888: IntArray,
+            width: Int,
+            height: Int,
+            toyProfileAsset: String,
+            hostProfileAsset: String = "host_generic_srgb.ptp",
+            seed: Long = System.currentTimeMillis(),
+        ): IntArray {
+            validateDimensions(width, height, "Import")
+            val host = materializeProfile(context, hostProfileAsset)
+            val toy = materializeProfile(context, toyProfileAsset)
+            return nativeRenderArgb(host.absolutePath, toy.absolutePath, argb8888, width, height, seed)
         }
 
         private fun validateDimensions(width: Int, height: Int, label: String) {
@@ -400,7 +434,10 @@ class PhyToyCameraSession private constructor(
             maxImages: Int,
             outputSurface: Surface,
             outputRotationDegrees: Int,
+            preferCpuFallback: Boolean,
+            sensorWidth: Int, sensorHeight: Int,
         ): Long
+        @JvmStatic private external fun nativeIsCpuFallback(handle: Long): Boolean
         @JvmStatic private external fun nativeInputSurface(handle: Long): Surface?
         @JvmStatic private external fun nativeStillCaptureSurface(handle: Long): Surface?
         @JvmStatic private external fun nativeSnapshot(handle: Long): LongArray
@@ -408,7 +445,16 @@ class PhyToyCameraSession private constructor(
             handle: Long,
             timeoutMillis: Int,
         ): IntArray
-        @JvmStatic private external fun nativeBeginStillCapture(handle: Long): Long
+        @JvmStatic private external fun nativeBeginStillCapture(handle: Long, captureOriginal: Boolean): Long
+        @JvmStatic private external fun nativeConsumeOriginalPixels(handle: Long): IntArray?
+        @JvmStatic private external fun nativeRenderArgb(
+            hostProfilePath: String,
+            toyProfilePath: String,
+            inputArgb: IntArray,
+            width: Int,
+            height: Int,
+            seed: Long,
+        ): IntArray
         @JvmStatic private external fun nativeAwaitCapture(
             handle: Long,
             requestId: Long,

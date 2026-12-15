@@ -1,6 +1,6 @@
 # Android 0.17 build and release
 
-Version **0.17.8 / 26**, API 26+, arm64-v8a, Vulkan 1.1, compile/target SDK 37. Use JDK 21, platform android-37.0, build-tools 36.0.0, NDK 28.2.13676358, CMake 3.22.1, Gradle 9.5.0, AGP 9.3.1. Configure ANDROID_SDK_ROOT or ignored android/local.properties. Samsung IAP is declared as `com.samsung.developer:iap:6.5.2`; dependency repositories are Google and Maven Central in android/settings.gradle.kts.
+Version **0.18.1 / 33**, API 26+, arm64-v8a/armeabi-v7a/x86_64, Vulkan with CPU fallback, compile/target SDK 37. Use JDK 21, platform android-37.0, build-tools 36.0.0, NDK 28.2.13676358, CMake 3.22.1, Gradle 9.5.0, AGP 9.3.1. Configure ANDROID_SDK_ROOT or ignored android/local.properties. Samsung IAP is declared as `com.samsung.developer:iap:6.5.2`; dependency repositories are Google and Maven Central in android/settings.gradle.kts.
 
 The app namespace and Kotlin source package are `com.team.phytoy.camera`, with launcher Activity `com.team.phytoy.camera.MainActivity`. Store application IDs remain the permanent channel IDs below. The SDK package and native JNI bindings remain `com.phytoy.engine`.
 
@@ -35,8 +35,8 @@ Properties override environment variables. Published IDs remain permanent; updat
 | --- | --- | --- |
 | phytoyApplicationId | PHYTOY_APPLICATION_ID | com.ycolor.team.phytoy.camera.android.gpapp |
 | phytoyGalaxyApplicationId | PHYTOY_GALAXY_APPLICATION_ID | com.ycolor.team.phytoy.camera.android.galaxyapp |
-| phytoyVersionCode | PHYTOY_VERSION_CODE | 26 |
-| phytoyVersionName | PHYTOY_VERSION_NAME | 0.17.8 |
+| phytoyVersionCode | PHYTOY_VERSION_CODE | 33 |
+| phytoyVersionName | PHYTOY_VERSION_NAME | 0.18.1 |
 | phytoyPlayBillingPublicKey | PHYTOY_PLAY_BILLING_PUBLIC_KEY | empty |
 | phytoyGalaxyBillingConfigured | PHYTOY_GALAXY_BILLING_CONFIGURED | false |
 | phytoyPublisherName | PHYTOY_PUBLISHER_NAME | empty |
@@ -63,11 +63,11 @@ android/gradlew -p android --no-configuration-cache packageGalaxyFull \
 
 # Specify the next unused version code; retain or update the version name.
 android/gradlew -p android --no-configuration-cache packageAll \
-  -PphytoyVersionCode=30 -PphytoyVersionName=0.17.8
+  -PphytoyVersionCode=34 -PphytoyVersionName=0.18.1
 
 # Enforce this project's billing and publisher configuration before packaging.
 android/gradlew -p android --no-configuration-cache packagePlay \
-  -PphytoyVersionCode=30 -PpackageStoreReady=true
+  -PphytoyVersionCode=34 -PpackageStoreReady=true
 
 # Check the existing shared signing key without building.
 android/gradlew -p android --no-configuration-cache checkReleaseSigning
@@ -76,6 +76,8 @@ android/gradlew -p android --no-configuration-cache checkReleaseSigning
 Use the full task names. Add `--offline` for cached dependencies and `--no-daemon` for a single-use Gradle process. The tasks read the existing ignored `android/keystore.properties`, or a complete set of the four signing environment variables below. They validate the private key before the app's release build and use the same key for both channels. Passwords are literal data, never command-line arguments, task inputs or published files. Configuration cache is rejected for these tasks to keep local signing inputs out of its serialized state. Normal IDE/debug builds do not read the local signing file.
 
 Each task builds Release APK/AAB, runs channel lint, reuses the existing Python signature/16 KB packaging checker, then archives APK, AAB, `mapping.txt`, `native-debug-symbols.zip`, the audit JSON and `SHA256SUMS.txt` into `release-artifacts/packages/<play|galaxy|galaxyFull>/<versionName>-<versionCode>-<candidate|store-checked>/`. Re-running the same version/mode replaces that directory's corresponding files. `-PpackageOutputDir=/absolute/output/path` changes the archive root; `-PpackagePython=/absolute/path/to/python3` selects Python 3.10+ for the existing helpers. The build stays in one Gradle invocation, without recursively starting another Gradle build.
+
+Packaging rejects a version code below an archived version of the same channel/application ID, checking both the default archive and any custom output root. Equal-code local rebuilds remain allowed; a new Play upload must use a code not already uploaded to Play Console. The local archive cannot establish the highest code held by Play Console.
 
 `packageGalaxyFull` uses the new `com.ycolor.team.phytoy.camera.android.galaxyfull` application ID and the same release signing key. It bundles all style access, excludes both payment SDKs and billing/network permissions, and does not require billing configuration. `packageAll` retains its existing Play + Galaxy IAP behavior; invoke `packageGalaxyFull` explicitly for the new edition. See [GALAXY_FULL.md](GALAXY_FULL.md) for branding and Seller Portal details. The standalone Python packaging entry point below remains for the original IAP editions; use the Gradle task for Galaxy Full.
 

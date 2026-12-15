@@ -1,13 +1,13 @@
 #version 450
 
-layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 layout(std430, set = 0, binding = 0) readonly buffer InputBuffer { float input_pixels[]; };
 layout(std430, set = 0, binding = 1) writeonly buffer OutputBuffer { float output_pixels[]; };
 layout(std430, set = 0, binding = 2) buffer AuxBuffer { float aux_pixels[]; };
 layout(std430, set = 0, binding = 3) readonly buffer ParameterBuffer { float parameters[]; };
 
-shared float row_noise_tile[16];
-shared float column_noise_tile[16];
+shared float row_noise_tile[8];
+shared float column_noise_tile[8];
 
 uint hash32(uint value) {
     value ^= value >> 16;

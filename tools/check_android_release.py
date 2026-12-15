@@ -20,8 +20,11 @@ import sys
 import zipfile
 
 PAGE_SIZE = 16384
+PAGE_SIZE_32 = 4096
 ANDROID_NS = "http://schemas.android.com/apk/res/android"
 REQUIRED_LIBRARIES = {"libphytoy_core.so", "libphytoy_android.so", "libc++_shared.so"}
+SUPPORTED_ABIS = {"arm64-v8a", "armeabi-v7a", "x86_64"}
+ELF_MACHINE_BY_ABI = {"arm64-v8a": (2, 183), "x86_64": (2, 62), "armeabi-v7a": (1, 40)}
 BILLING_PERMISSIONS = {"play": "com.android.vending.BILLING",
                        "galaxy": "com.samsung.android.iap.permission.BILLING"}
 STORE_CHANNELS = {*BILLING_PERMISSIONS, "galaxyFull"}
@@ -159,20 +162,35 @@ def aab_alignment(data: bytes) -> int:
     return 16384 if alignment == 2 else 65536
 
 
-def elf_audit(data: bytes) -> dict:
-    require(len(data) >= 64 and data[:4] == b"\x7fELF", "Native library is not an ELF file")
-    require(data[4:6] == b"\x02\x01", "Release native libraries must be little-endian ELF64")
-    header = struct.unpack_from("<HHIQQQIHHHHHH", data, 16)
-    require(header[1] == 183, "Release native library is not AArch64")
-    phoff, phsize, phcount = header[4], header[8], header[9]
-    require(phsize >= 56 and phoff + phsize * phcount <= len(data), "Invalid ELF program table")
+def elf_audit(data: bytes, abi: str = "arm64-v8a") -> dict:
+    require(abi in ELF_MACHINE_BY_ABI, f"Unsupported ABI for ELF audit: {abi}")
+    expected_class, expected_machine = ELF_MACHINE_BY_ABI[abi]
+    is_64 = expected_class == 2
+    page_size = PAGE_SIZE if is_64 else PAGE_SIZE_32
+    require(len(data) >= (64 if is_64 else 52) and data[:4] == b"\x7fELF", "Native library is not an ELF file")
+    require(data[4:6] == bytes([expected_class, 1]),
+            f"Release native library for {abi} has unexpected ELF class/endianness")
+    if is_64:
+        header = struct.unpack_from("<HHIQQQIHHHHHH", data, 16)
+        machine, phoff, phsize, phcount = header[1], header[4], header[8], header[9]
+        min_phsize = 56
+    else:
+        header = struct.unpack_from("<HHIIIIIHHHHHH", data, 16)
+        machine, phoff, phsize, phcount = header[1], header[4], header[8], header[9]
+        min_phsize = 32
+    require(machine == expected_machine, f"Release native library machine mismatch for {abi}")
+    require(phsize >= min_phsize and phoff + phsize * phcount <= len(data), "Invalid ELF program table")
     loads, relro, writable_loads = [], [], []
     for index in range(phcount):
-        kind, flags, offset, address, _, file_size, memory_size, alignment = struct.unpack_from(
-            "<IIQQQQQQ", data, phoff + index * phsize)
+        if is_64:
+            kind, flags, offset, address, _, file_size, memory_size, alignment = struct.unpack_from(
+                "<IIQQQQQQ", data, phoff + index * phsize)
+        else:
+            kind, offset, address, _, file_size, memory_size, flags, alignment = struct.unpack_from(
+                "<IIIIIIII", data, phoff + index * phsize)
         if kind == 1:
-            require(alignment >= PAGE_SIZE, "ELF LOAD segment is not 16 KB aligned")
-            require((address - offset) % PAGE_SIZE == 0, "ELF LOAD offset/address alignment differs")
+            require(alignment >= page_size, f"ELF LOAD segment is not {page_size // 1024} KB aligned")
+            require((address - offset) % page_size == 0, "ELF LOAD offset/address alignment differs")
             require(offset + file_size <= len(data), "ELF LOAD segment exceeds file size")
             require(flags & 3 != 3, "ELF LOAD segment is both writable and executable")
             loads.append(alignment)
@@ -185,17 +203,17 @@ def elf_audit(data: bytes) -> dict:
     require(loads, "ELF has no LOAD segments")
     require(relro, "ELF has no GNU_RELRO protection")
     # Bionic rounds RELRO protection to whole runtime pages. NDK libc++ may end
-    # RELRO inside a 16 KB page while leaving a safe gap before the next RW LOAD.
+    # RELRO inside a page while leaving a safe gap before the next RW LOAD.
     # Reject actual overlap with writable memory, not a harmless partial end page.
     # See AOSP bionic/linker/linker_phdr.cpp, _phdr_table_set_gnu_relro_prot.
     for start, end in relro:
-        protected_start = start // PAGE_SIZE * PAGE_SIZE
-        protected_end = (end + PAGE_SIZE - 1) // PAGE_SIZE * PAGE_SIZE
+        protected_start = start // page_size * page_size
+        protected_end = (end + page_size - 1) // page_size * page_size
         for load_start, load_end in writable_loads:
             overlap_start, overlap_end = max(load_start, protected_start), min(load_end, protected_end)
             require(overlap_start >= overlap_end or (overlap_start >= start and overlap_end <= end),
-                    "ELF 16 KB RELRO protection overlaps non-RELRO writable memory")
-    return {"load_alignments": loads, "relro_ranges": relro,
+                    "ELF RELRO protection overlaps non-RELRO writable memory")
+    return {"abi": abi, "load_alignments": loads, "relro_ranges": relro,
             "relro_protection_overlap": False, "sha256": sha256(data)}
 
 
@@ -297,17 +315,25 @@ def audit_archive(path: Path, kind: str, asset_dir: Path) -> dict:
         names = archive.namelist()
         require(len(names) == len(set(names)), "Duplicate ZIP entry names")
         libs = [x for x in names if x.startswith(prefix + "lib/") and x.endswith(".so")]
-        require({x.split("/")[-2] for x in libs} == {"arm64-v8a"}, "Release must contain the validated arm64-v8a ABI only")
-        require({Path(x).name for x in libs} == REQUIRED_LIBRARIES, "Unexpected or missing native runtime libraries")
+        abis = {x.split("/")[-2] for x in libs}
+        require("arm64-v8a" in abis and abis <= SUPPORTED_ABIS,
+                f"Release ABIs must include arm64-v8a and use only supported ABIs: {sorted(abis)}")
+        for abi in abis:
+            abi_libs = {Path(x).name for x in libs if x.split("/")[-2] == abi}
+            require(abi_libs == REQUIRED_LIBRARIES, f"Unexpected or missing native runtime libraries for {abi}")
         native = {}
         for name in libs:
-            native[Path(name).name] = elf_audit(archive.read(name))
+            abi = name.split("/")[-2]
+            key = f"{abi}/{Path(name).name}"
+            native[key] = elf_audit(archive.read(name), abi=abi)
             if kind == "apk":
                 info = archive.getinfo(name)
                 require(info.compress_type == zipfile.ZIP_STORED, f"APK native library is compressed: {name}")
                 offset = zip_data_offset(path, info)
-                require(offset % PAGE_SIZE == 0, f"APK native library ZIP offset is not 16 KB aligned: {name}")
-                native[Path(name).name]["zip_offset"] = offset
+                expected_align = PAGE_SIZE if abi in ("arm64-v8a", "x86_64") else PAGE_SIZE_32
+                require(offset % expected_align == 0,
+                        f"APK native library ZIP offset is not {expected_align // 1024} KB aligned: {name}")
+                native[key]["zip_offset"] = offset
         profiles = {}
         for source in sorted(asset_dir.glob("*.ptp")):
             name = prefix + "assets/phytoy/" + source.name
@@ -346,9 +372,11 @@ def audit(args: argparse.Namespace) -> dict:
     aab = audit_archive(args.aab, "aab", root / "android/sdk/src/main/assets/phytoy")
     apk["manifest"] = apk_manifest(args.apk, build_tool(sdk, "aapt2"))
     require(apk["manifest"] == aab["manifest"], "APK and AAB manifest metadata differ")
-    for name in REQUIRED_LIBRARIES:
-        require(apk["native_libraries"][name]["sha256"] == aab["native_libraries"][name]["sha256"],
-                f"APK and AAB native library differs: {name}")
+    require(set(apk["native_libraries"]) == set(aab["native_libraries"]),
+            "APK and AAB native library sets differ")
+    for key in apk["native_libraries"]:
+        require(apk["native_libraries"][key]["sha256"] == aab["native_libraries"][key]["sha256"],
+                f"APK and AAB native library differs: {key}")
     metadata = apk["manifest"]
     channel = audit_channel(metadata, getattr(args, "channel", None), args.store_ready)
     if channel == "galaxyFull":
@@ -365,8 +393,9 @@ def audit(args: argparse.Namespace) -> dict:
     require(metadata["version_code"] > 0 and metadata["version_name"], "Invalid release version")
     require(not metadata["debuggable"] and not metadata["test_only"], "Debuggable/test-only app cannot pass release audit")
     require(not metadata["cleartext"], "Release manifest permits cleartext traffic")
-    require(metadata["features"].get("android.hardware.vulkan.version") == {"required": True, "version": 4198400},
-            "Release must require Vulkan API 1.1 in its manifest (feature level is a separate declaration)")
+    vulkan_feature = metadata["features"].get("android.hardware.vulkan.version")
+    require(vulkan_feature is None or vulkan_feature.get("version") == 4198400,
+            "Unexpected Vulkan API version declaration in manifest")
     require(metadata["features"].get("android.hardware.camera.any", {}).get("required") is True,
             "Release must require a camera")
     if args.expected_application_id:

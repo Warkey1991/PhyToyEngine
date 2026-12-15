@@ -1,0 +1,125 @@
+{
+  "schema_version": 1,
+  "kind": "toy",
+  "id": "phytoy.toy.harinezumi_2pp_iso800",
+  "version": "0.1.0",
+  "capture_medium_family": "digital_sensor_v1",
+  "provenance": {
+    "profile_type": "designed",
+    "calibration_status": "public_sample_approximation",
+    "target_name": "Digital Harinezumi 2++ ISO 800 color study",
+    "source": "Public owner photographs and shooting notes; https://hendigi.com/digital-harinezumi-2-double-plus/ ; https://hendigi.com/digital-harinezumi-again/",
+    "created_utc": "2026-12-10T00:00:00Z",
+    "license": "MIT",
+    "notes": [
+      "Research approximation of the 2++ ISO 800 color mode: stronger electronic/shot noise, denser painterly primaries, slightly warmer vintage bias, and shorter highlight rolloff.",
+      "All optical, matrix and electron-domain values are engineering hypotheses, not measured Harinezumi hardware specifications."
+    ]
+  },
+  "optics": {
+    "distortion": [
+      0.008,
+      -0.003,
+      0,
+      0
+    ],
+    "ca_scale": [
+      1.0012,
+      1,
+      0.9990
+    ],
+    "vignette": [
+      [
+        0.10,
+        0.025
+      ],
+      [
+        0.105,
+        0.025
+      ],
+      [
+        0.095,
+        0.028
+      ]
+    ],
+    "psf": {
+      "bases": [
+        [
+          [0.0, 0.0, 0.0, 0.0, 0.0],
+          [0.0, 0.0, 0.0, 0.0, 0.0],
+          [0.0, 0.0, 1.0, 0.0, 0.0],
+          [0.0, 0.0, 0.0, 0.0, 0.0],
+          [0.0, 0.0, 0.0, 0.0, 0.0]
+        ],
+        [
+          [0.003, 0.0133, 0.0219, 0.0133, 0.003],
+          [0.0133, 0.0596, 0.0983, 0.0596, 0.0133],
+          [0.0219, 0.0983, 0.1621, 0.0983, 0.0219],
+          [0.0133, 0.0596, 0.0983, 0.0596, 0.0133],
+          [0.003, 0.0133, 0.0219, 0.0133, 0.003]
+        ]
+      ],
+      "coefficients": [
+        [
+          [[0.26, 0.46, 0.26], [0.46, 0.70, 0.46], [0.26, 0.46, 0.26]],
+          [[0.26, 0.46, 0.26], [0.46, 0.70, 0.46], [0.26, 0.46, 0.26]],
+          [[0.26, 0.46, 0.26], [0.46, 0.70, 0.46], [0.26, 0.46, 0.26]]
+        ],
+        [
+          [[0.74, 0.54, 0.74], [0.54, 0.30, 0.54], [0.74, 0.54, 0.74]],
+          [[0.74, 0.54, 0.74], [0.54, 0.30, 0.54], [0.74, 0.54, 0.74]],
+          [[0.74, 0.54, 0.74], [0.54, 0.30, 0.54], [0.74, 0.54, 0.74]]
+        ]
+      ]
+    }
+  },
+  "sensor": {
+    "cfa": "RGGB",
+    "scene_to_sensor": [
+      [1, 0, 0],
+      [0, 1, 0],
+      [0, 0, 1]
+    ],
+    "exposure_scale_e": 2650,
+    "full_well_e": 2600,
+    "conversion_gain_e_per_dn": 0.65,
+    "black_level_dn": 64,
+    "white_level_dn": 4095,
+    "adc_bits": 12,
+    "read_noise_e": 16.0,
+    "row_noise_e": 2.2,
+    "column_noise_e": 1.1,
+    "prnu_sigma": 0.012,
+    "dsnu_e": 1.8,
+    "profile_seed": 220800
+  },
+  "isp": {
+    "white_balance": [
+      1.02,
+      1.00,
+      0.985
+    ],
+    "sensor_to_rec2020": [
+      [1.28, -0.20, -0.08],
+      [-0.10, 1.20, -0.10],
+      [-0.08, 0.02, 1.06]
+    ],
+    "tone_curve": [
+      [0, 0],
+      [0.018, 0.005],
+      [0.06, 0.028],
+      [0.18, 0.155],
+      [0.40, 0.49],
+      [0.68, 0.88],
+      [0.86, 1.0],
+      [1.2, 1.0]
+    ],
+    "denoise_sigma": 0.25,
+    "sharpen_amount": 0.08,
+    "sharpen_radius": 0.7
+  },
+  "reference_sampling": {
+    "width": 1920,
+    "height": 1440
+  }
+}

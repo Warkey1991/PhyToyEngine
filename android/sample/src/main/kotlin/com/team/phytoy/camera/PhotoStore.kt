@@ -53,8 +53,12 @@ internal class PhotoStore(private val context: Context) {
     fun save(
         frame: PhyToyCameraSession.CapturedFrame,
         metadata: CaptureMetadata,
+        digitalZoom: Float,
         reviewMaximumWidth: Int,
         reviewMaximumHeight: Int,
+        dateStampMode: DateStampMode = DateStampMode.OFF,
+        frameMode: RetroFrameMode = RetroFrameMode.NONE,
+        lightLeakEnabled: Boolean = false,
     ): SaveResult {
         val allocated = mutableListOf<Bitmap>()
         fun own(bitmap: Bitmap): Bitmap = bitmap.also { allocated.add(it) }
@@ -65,9 +69,51 @@ internal class PhotoStore(private val context: Context) {
             val cropped = oriented.centerCrop(metadata.outputAspect).also {
                 if (it !== oriented) oriented.recycle()
             }.let(::own)
-            val bitmap = cropped.fitPixelBudget(metadata.maximumOutputPixels).also {
-                if (it !== cropped) cropped.recycle()
+            // Zoom the developed sensor samples without interpolating new detail.
+            val developed = if (digitalZoom > 1f) {
+                val enlarged = own(Bitmap.createBitmap(cropped.width, cropped.height, Bitmap.Config.ARGB_8888))
+                val bounds = android.graphics.Rect(0, 0, cropped.width, cropped.height)
+                android.graphics.Canvas(enlarged).drawBitmap(cropped, bounds.digitalCrop(digitalZoom),
+                    bounds, android.graphics.Paint(0))
+                cropped.recycle()
+                enlarged
+            } else cropped
+            val resized = developed.fitPixelBudget(metadata.maximumOutputPixels).also {
+                if (it !== developed) developed.recycle()
             }.let(::own)
+            val bitmap = RetroFinishingRenderer.applyToBitmap(
+                source = resized,
+                frameMode = frameMode,
+                lightLeakEnabled = lightLeakEnabled,
+                dateStampMode = dateStampMode,
+                styleCode = metadata.styleCode,
+                styleName = metadata.styleName,
+                capturedAtMillis = metadata.capturedAtMillis,
+            ).also {
+                if (it !== resized) resized.recycle()
+            }.let(::own)
+            frame.originalArgb8888?.let { originalPixels ->
+                runCatching {
+                    val origFrame = PhyToyCameraSession.CapturedFrame(
+                        width = frame.width,
+                        height = frame.height,
+                        rotationDegrees = frame.rotationDegrees,
+                        argb8888 = originalPixels,
+                    )
+                    val origOriented = origFrame.toOrientedBitmap()
+                    val origCropped = origOriented.centerCrop(metadata.outputAspect).also {
+                        if (it !== origOriented) origOriented.recycle()
+                    }
+                    val origFinal = origCropped.fitPixelBudget(metadata.maximumOutputPixels).also {
+                        if (it !== origCropped) origCropped.recycle()
+                    }
+                    try {
+                        saveExtraJpeg(origFinal, "PT_${FILE_STAMP.format(Date(metadata.capturedAtMillis))}_ORIG.jpg", metadata.capturedAtMillis)
+                    } finally {
+                        origFinal.recycle()
+                    }
+                }.onFailure { Log.w(LOG_TAG, "Keep-original save skipped", it) }
+            }
             val review = own(bitmap.scaledToFit(reviewMaximumWidth, reviewMaximumHeight))
             val thumbnail = ThumbnailUtils.extractThumbnail(
                 review,
@@ -155,6 +201,37 @@ internal class PhotoStore(private val context: Context) {
                     bitmap.recycle()
                 }
             }
+        }
+    }
+
+    private fun saveExtraJpeg(bitmap: Bitmap, displayName: String, capturedAtMillis: Long) {
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
+            put(MediaStore.Images.Media.MIME_TYPE, JPEG_MIME_TYPE)
+            put(MediaStore.Images.Media.WIDTH, bitmap.width)
+            put(MediaStore.Images.Media.HEIGHT, bitmap.height)
+            put(MediaStore.Images.Media.DATE_TAKEN, capturedAtMillis)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/$ALBUM_NAME")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            } else {
+                val directory = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), ALBUM_NAME)
+                if (!directory.exists()) directory.mkdirs()
+                @Suppress("DEPRECATION")
+                put(MediaStore.Images.Media.DATA, File(directory, displayName).absolutePath)
+            }
+        }
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return
+        try {
+            resolver.openOutputStream(uri, "w")?.use { stream ->
+                bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, stream)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+            }
+        } catch (error: Throwable) {
+            runCatching { resolver.delete(uri, null, null) }
+            throw error
         }
     }
 
@@ -285,15 +362,15 @@ internal class PhotoStore(private val context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             resolver.loadThumbnail(uri, Size(THUMBNAIL_SIZE, THUMBNAIL_SIZE), null)
         } else {
-            resolver.openInputStream(uri).use { stream ->
-                val source = BitmapFactory.decodeStream(
-                    stream,
-                    null,
-                    BitmapFactory.Options().apply { inSampleSize = 4 },
-                ) ?: return null
+            val source = decodeLegacy(uri, THUMBNAIL_SIZE, THUMBNAIL_SIZE, cropToFill = true)
+                ?: return null
+            try {
                 ThumbnailUtils.extractThumbnail(source, THUMBNAIL_SIZE, THUMBNAIL_SIZE).also {
                     if (it !== source) source.recycle()
                 }
+            } catch (error: Throwable) {
+                source.recycle()
+                throw error
             }
         }
     } catch (_: Throwable) {
@@ -310,17 +387,7 @@ internal class PhotoStore(private val context: Context) {
             val decoded = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 resolver.loadThumbnail(uri, Size(width, height), cancellationSignal)
             } else {
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                resolver.openInputStream(uri).use { stream -> BitmapFactory.decodeStream(stream, null, bounds) }
-                cancellationSignal?.throwIfCanceled()
-                if (Thread.currentThread().isInterrupted) return null
-                var sample = 1
-                while (bounds.outWidth / (sample * 2) >= width && bounds.outHeight / (sample * 2) >= height) {
-                    sample *= 2
-                }
-                resolver.openInputStream(uri).use { stream ->
-                    BitmapFactory.decodeStream(stream, null, BitmapFactory.Options().apply { inSampleSize = sample })
-                }
+                decodeLegacy(uri, width, height, cropToFill = false, cancellationSignal = cancellationSignal)
             }
             if (cancellationSignal?.isCanceled == true || Thread.currentThread().isInterrupted) {
                 decoded?.recycle()
@@ -328,6 +395,24 @@ internal class PhotoStore(private val context: Context) {
             } else decoded
         } catch (_: Throwable) {
             null
+        }
+    }
+
+    /** API 26–28 lack ContentResolver.loadThumbnail; inspect bounds before decoding pixels. */
+    private fun decodeLegacy(
+        uri: Uri,
+        width: Int,
+        height: Int,
+        cropToFill: Boolean,
+        cancellationSignal: CancellationSignal? = null,
+    ): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri).use { stream -> BitmapFactory.decodeStream(stream, null, bounds) }
+        cancellationSignal?.throwIfCanceled()
+        if (Thread.currentThread().isInterrupted || bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val sample = PhotoDecodePolicy.sampleSize(bounds.outWidth, bounds.outHeight, width, height, cropToFill)
+        return resolver.openInputStream(uri).use { stream ->
+            BitmapFactory.decodeStream(stream, null, BitmapFactory.Options().apply { inSampleSize = sample })
         }
     }
 

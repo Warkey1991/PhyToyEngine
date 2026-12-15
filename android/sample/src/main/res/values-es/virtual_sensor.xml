@@ -1,0 +1,5 @@
+<resources>
+    <string name="virtual_sensor">Sensor virtual</string>
+    <string name="sensor_iso_hint">ISO 100 para mayor nitidez · ISO 800 para más ruido</string>
+    <string name="inspect_pixels">Ver píxeles</string>
+</resources>

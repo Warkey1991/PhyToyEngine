@@ -1,0 +1,5 @@
+<resources>
+    <string name="virtual_sensor">เซนเซอร์เสมือน</string>
+    <string name="sensor_iso_hint">ISO 100 ให้ภาพใส · ISO 800 เพิ่มนอยส์</string>
+    <string name="inspect_pixels">ดูพิกเซล</string>
+</resources>

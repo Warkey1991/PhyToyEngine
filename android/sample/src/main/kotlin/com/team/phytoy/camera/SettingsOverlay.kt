@@ -242,6 +242,36 @@ internal class SettingsOverlay(
             R.string.design_settings_resolution_hint, SettingsRowIcon.PHOTO) { chooseQuality() }
         toggle(R.id.settings_grid, R.string.design_settings_grid, R.string.design_settings_grid_hint,
             settings.gridEnabled, SettingsRowIcon.GRID) { change(settings.copy(gridEnabled = it)) }
+        customChoiceRow(
+            title = if (isZh()) "复古日期戳" else "Quartz date stamp",
+            value = dateStampLabel(settings.dateStampMode),
+            hint = if (isZh()) "在照片与 8mm 视频右下角印上发光复古日期" else "Imprint glowing retro date on photos & 8mm video",
+            icon = SettingsRowIcon.HISTORY,
+        ) { chooseDateStamp() }
+        customChoiceRow(
+            title = if (isZh()) "复古相框" else "Retro frame border",
+            value = frameModeLabel(settings.retroFrameMode),
+            hint = if (isZh()) "为成片与 8mm 视频加上 35mm 齿孔、拍立得白边或 CCD 取景框" else "Wrap photos & 8mm clips in 35mm sprockets, instant border, or CCD finder",
+            icon = SettingsRowIcon.CAMERA,
+        ) { chooseRetroFrame() }
+        customToggleRow(
+            title = if (isZh()) "随机漏光" else "Film light leak",
+            hint = if (isZh()) "为照片与 8mm 视频叠加胶片红橙漏光晕染" else "Add warm crimson-amber film-door light leaks",
+            checked = settings.lightLeakEnabled,
+            icon = SettingsRowIcon.REVIEW,
+        ) { change(settings.copy(lightLeakEnabled = it)) }
+        customToggleRow(
+            title = if (isZh()) "Lo-Fi 复古音频" else "Lo-Fi vintage audio",
+            hint = if (isZh()) "导入视频转 8mm 时施加老式磁带与低保真收音滤镜" else "Apply warm analog camcorder tape DSP when converting videos to 8mm",
+            checked = settings.lofiAudioEnabled,
+            icon = SettingsRowIcon.SOUND,
+        ) { change(settings.copy(lofiAudioEnabled = it)) }
+        customToggleRow(
+            title = if (isZh()) "同时保留原图" else "Keep original photo",
+            hint = if (isZh()) "拍照时同步在相册保存一份未套用风格的原始照片" else "Also save an unprocessed original photo to gallery",
+            checked = settings.keepOriginal,
+            icon = SettingsRowIcon.PHOTO,
+        ) { change(settings.copy(keepOriginal = it)) }
 
         section(R.string.settings_section_experience)
         toggle(R.id.settings_haptics, R.string.design_settings_haptics, R.string.design_settings_haptics_hint,
@@ -303,6 +333,158 @@ internal class SettingsOverlay(
         PhotoQuality.BALANCED -> R.string.design_settings_quality_balanced
         PhotoQuality.COMPACT -> R.string.design_settings_quality_compact
     })
+
+    private fun isZh(): Boolean = java.util.Locale.getDefault().language == "zh"
+
+    private fun dateStampLabel(mode: DateStampMode): String = when (mode) {
+        DateStampMode.OFF -> if (isZh()) "关闭" else "Off"
+        DateStampMode.TODAY -> if (isZh()) "当前日期" else "Today"
+        DateStampMode.Y1998 -> "'98"
+        DateStampMode.Y2006 -> "'06"
+        DateStampMode.Y2009 -> "'09"
+    }
+
+    private fun frameModeLabel(mode: RetroFrameMode): String = when (mode) {
+        RetroFrameMode.NONE -> if (isZh()) "无相框" else "None"
+        RetroFrameMode.FILM_35MM -> if (isZh()) "35mm 胶片齿孔" else "35mm Film"
+        RetroFrameMode.POLAROID -> if (isZh()) "拍立得白边" else "Instant Border"
+        RetroFrameMode.CCD_VIEWFINDER -> if (isZh()) "CCD 取景框" else "CCD Viewfinder"
+    }
+
+    private fun chooseRetroFrame() {
+        val modes = RetroFrameMode.entries
+        val labels = modes.map(::frameModeLabel).toTypedArray()
+        choiceDialog?.dismiss()
+        choiceDialog = AlertDialog.Builder(activity)
+            .setTitle(if (isZh()) "复古相框" else "Retro frame border")
+            .setSingleChoiceItems(labels, modes.indexOf(settings.retroFrameMode)) { dialog, which ->
+                dialog.dismiss()
+                change(settings.copy(retroFrameMode = modes[which]), refresh = true)
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun chooseDateStamp() {
+        val modes = DateStampMode.entries
+        val labels = modes.map(::dateStampLabel).toTypedArray()
+        choiceDialog?.dismiss()
+        choiceDialog = AlertDialog.Builder(activity)
+            .setTitle(if (isZh()) "复古日期戳" else "Quartz date stamp")
+            .setSingleChoiceItems(labels, modes.indexOf(settings.dateStampMode)) { dialog, which ->
+                dialog.dismiss()
+                change(settings.copy(dateStampMode = modes[which]), refresh = true)
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun customChoiceRow(title: String, value: String, hint: String, icon: SettingsRowIcon, onClick: () -> Unit) {
+        val row = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(56)
+            setPadding(dp(6), dp(7), dp(6), dp(7))
+            isClickable = true
+            isFocusable = true
+            background = touchBackground()
+            contentDescription = listOf(title, value, hint).joinToString(", ")
+            accessibilityDelegate = actionAccessibilityDelegate()
+            setOnClickListener { onClick() }
+        }
+        row.addView(ImageView(activity).apply {
+            setImageDrawable(SettingsIconDrawable(activity, icon))
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(10) })
+        val copy = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        }
+        copy.addView(TextView(activity).apply {
+            text = title
+            textSize = 13f
+            setTextColor(FOREGROUND)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            includeFontPadding = false
+            setLineSpacing(dp(2).toFloat(), 1f)
+        })
+        copy.addView(TextView(activity).apply {
+            text = hint
+            textSize = 10.5f
+            setTextColor(MUTED)
+            includeFontPadding = false
+            setLineSpacing(dp(2).toFloat(), 1f)
+            setPadding(0, dp(3), 0, 0)
+        })
+        row.addView(copy, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        val valueView = TextView(activity).apply {
+            text = value
+            textSize = 11.5f
+            setTextColor(MUTED)
+            includeFontPadding = false
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        if (resources.configuration.fontScale >= 1.3f || resources.configuration.screenWidthDp < 340) {
+            copy.addView(valueView, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(5)
+            })
+        } else {
+            valueView.gravity = Gravity.END
+            valueView.maxWidth = dp(116)
+            row.addView(valueView, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                marginStart = dp(8)
+            })
+        }
+        row.addView(ImageView(activity).apply {
+            setImageDrawable(SettingsIconDrawable(activity, SettingsRowIcon.CHEVRON))
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            scaleX = if (layoutDirection == LAYOUT_DIRECTION_RTL) -1f else 1f
+        }, LinearLayout.LayoutParams(dp(12), dp(20)).apply { marginStart = dp(6) })
+        addControl(row)
+    }
+
+    private fun customToggleRow(title: String, hint: String, checked: Boolean, icon: SettingsRowIcon, onChanged: (Boolean) -> Unit) {
+        val labelText = SpannableStringBuilder(title).apply {
+            setSpan(TypefaceSpan("sans-serif-medium"), 0, length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            append('\n')
+            val start = length
+            append(hint)
+            setSpan(RelativeSizeSpan(10.5f / 13f), start, length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(ForegroundColorSpan(MUTED), start, length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        val control = Switch(activity).apply {
+            text = labelText
+            textSize = 13f
+            minHeight = dp(56)
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            includeFontPadding = false
+            setSingleLine(false)
+            setLineSpacing(dp(1).toFloat(), 1f)
+            switchPadding = dp(10)
+            setPadding(dp(6), dp(7), dp(6), dp(7))
+            setTextColor(FOREGROUND)
+            background = touchBackground()
+            setCompoundDrawablesRelativeWithIntrinsicBounds(SettingsIconDrawable(activity, icon), null, null, null)
+            compoundDrawablePadding = dp(10)
+            showText = false
+            splitTrack = false
+            switchMinWidth = dp(42)
+            thumbDrawable = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(FOREGROUND)
+                setSize(dp(22), dp(22))
+            }
+            thumbTintList = ColorStateList.valueOf(FOREGROUND)
+            trackDrawable = StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_checked), switchTrack(ACCENT))
+                addState(intArrayOf(), switchTrack(0xFF44464C.toInt()))
+            }
+            trackTintList = null
+            isChecked = checked
+            setOnCheckedChangeListener { _, value -> onChanged(value) }
+        }
+        addControl(control)
+    }
 
     private fun section(title: Int) {
         body.addView(label(title, 13f, MUTED).apply {

@@ -20,7 +20,6 @@ import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
 import android.hardware.camera2.params.MeteringRectangle
-import android.hardware.camera2.params.StreamConfigurationMap
 import android.media.MediaActionSound
 import android.os.Build
 import android.os.Bundle
@@ -66,6 +65,7 @@ private class CameraPreviewTextureView(context: Context) : TextureView(context) 
 }
 
 class MainActivity : Activity(), TextureView.SurfaceTextureListener {
+    private lateinit var lcd: LcdMask
     private lateinit var preview: TextureView
     private lateinit var previewViewport: CaptureViewport
     private lateinit var previewStyleTransition: PreviewStyleTransition
@@ -111,6 +111,13 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
     private var stillSizeCandidateIndex = 0
     private var cameraFpsRanges: List<Range<Int>> = emptyList()
     private var availableAfModes: Set<Int> = emptySet()
+    private var minimumFocusDistance = 0f
+    @Volatile private var currentFocusMode = CameraFocusMode.AUTO
+    private var harinezumiIso800 = false
+    private lateinit var retroVideoRecorder: RetroVideoRecorder
+    private lateinit var retroVideoImporter: RetroVideoImporter
+    private lateinit var retroFrameOverlay: View
+    private var retroFxDialog: android.app.AlertDialog? = null
     private var sensorActiveArray: Rect? = null
     private var hostEdgeMode: Int? = null
     private var hostNoiseReductionMode: Int? = null
@@ -177,12 +184,14 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
     @Volatile private var cameraControlUpdatePending = false
     private val previewTouchSlop by lazy { ViewConfiguration.get(this).scaledTouchSlop }
 
+    private data class StreamPlan(val preview: Size, val still: List<Size>)
+
     /** Immutable opening inputs and explicit ownership for unpublished engines. */
     private class CameraResources(
         val generation: Long,
         val style: CameraStyle,
-        val size: Size,
-        val stillCandidates: List<Size>,
+        val primary: StreamPlan,
+        val cpu: StreamPlan?,
         val outputSurface: Surface,
         val outputRotation: Int,
         val manager: CameraManager,
@@ -190,7 +199,9 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         val handler: Handler,
         val previewTier: PreviewQualityTier,
         val processingFrameRateLimit: Int,
+        @Volatile var preferCpuFallback: Boolean = false,
     ) {
+        val plan: StreamPlan get() = if (preferCpuFallback) checkNotNull(cpu) else primary
         val engineOwner = QueueOwnedResource<PhyToyCameraSession> { it.close() }
         val engine: PhyToyCameraSession? get() = engineOwner.value
         @Volatile var camera: CameraDevice? = null
@@ -233,6 +244,8 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         if (billing.currentState().entitlementsLoaded && !billing.isUnlocked(selectedStyle) && previewOnlyStyle != selectedStyle) selectedStyle = CameraStyle.HARINEZUMI_2PP
         photoStore = PhotoStore(applicationContext)
         photoLibrary = PhotoLibrary(applicationContext)
+        retroVideoRecorder = RetroVideoRecorder(applicationContext)
+        retroVideoImporter = RetroVideoImporter(applicationContext)
         shutterSound = MediaActionSound().also { it.load(MediaActionSound.SHUTTER_CLICK) }
         createContentView()
         pendingDeletePhoto = savedInstanceState?.let { restorePhotoState(it, DELETE_PHOTO_STATE) }
@@ -274,6 +287,9 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
 
     override fun onPause() {
         activityResumed = false
+        if (::retroVideoRecorder.isInitialized && retroVideoRecorder.isRecording()) {
+            retroVideoRecorder.stop()
+        }
         if (cameraReady || cameraResources != null) {
             restoredExposureIndex = exposureCompensationIndex
             restoredZoomRatio = currentZoomRatio
@@ -296,6 +312,8 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         mainHandler.removeCallbacksAndMessages(null)
         cameraPermissionDialog?.dismiss()
         cameraPermissionDialog = null
+        retroFxDialog?.dismiss()
+        retroFxDialog = null
         ProductInfo.dismiss()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             backInvokedCallback?.let(onBackInvokedDispatcher::unregisterOnBackInvokedCallback)
@@ -317,6 +335,19 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
     override fun onBackPressed() {
         if (dismissCurrentPage()) return
         super.onBackPressed()
+    }
+
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent?): Boolean {
+        if ((keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP || keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN) &&
+            activityResumed && !reviewVisible && ::chrome.isInitialized
+        ) {
+            if (event?.repeatCount == 0) {
+                if (retroVideoRecorder.isRecording()) retroVideoRecorder.stop()
+                else capturePhoto()
+            }
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
     }
 
     private fun dismissCurrentPage(): Boolean {
@@ -386,9 +417,35 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                 }
             },
         )
+        preview.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyDigitalZoom() }
         preview.setOnTouchListener { _, event -> handlePreviewTouch(event) }
         previewViewport.addView(
             preview,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        lcd = LcdMask(this).apply { visibility = if (selectedStyle.sensorGrid != null) View.VISIBLE else View.GONE }
+        previewViewport.addView(lcd)
+        retroFrameOverlay = object : View(this) {
+            init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+            override fun onDraw(canvas: android.graphics.Canvas) {
+                super.onDraw(canvas)
+                if (!::cameraSettings.isInitialized) return
+                RetroFinishingRenderer.drawLivePreviewOverlay(
+                    canvas = canvas,
+                    width = width,
+                    height = height,
+                    frameMode = cameraSettings.retroFrameMode,
+                    lightLeakEnabled = cameraSettings.lightLeakEnabled,
+                    styleCode = selectedStyle.shortCode,
+                    styleName = selectedStyle.uiName(context),
+                )
+            }
+        }
+        previewViewport.addView(
+            retroFrameOverlay,
             FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -419,6 +476,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         chrome = CameraChrome(this).apply {
             setReady(false)
             setStyle(selectedStyle)
+            display.setQuality(cameraSettings.photoQuality)
             setOnStyleSelectedListener(::switchStyle)
             setStyleAvailability(billing::isUnlocked)
             shutter.setOnClickListener { capturePhoto() }
@@ -452,7 +510,27 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                     this@MainActivity.setZoomRatio(ratio)
                 }
             }
-            setOnUnlockStyleClickListener { openPurchase(selectedStyle) }
+            setOnUnlockStyleClickListener {
+                if (!billing.isUnlocked(selectedStyle)) openPurchase(selectedStyle)
+                else if (selectedStyle.sensorGrid != null) {
+                    if (cameraReady) stillSize?.let { grid ->
+                        chrome.showMessage(
+                            "${getString(R.string.virtual_sensor)} · ${grid.width}×${grid.height}\n" +
+                                getString(R.string.sensor_iso_hint), true,
+                        )
+                    }
+                }
+                else chrome.showMessage("${selectedStyle.uiName(this@MainActivity)} · ${selectedStyle.uiTagline(this@MainActivity)}", true)
+            }
+            setOnIsoToggleListener(::toggleHarinezumiIso)
+            setOnFocusModeClickListener(::cycleFocusMode)
+            setOnVideoRecordClickListener(::toggleRetroVideo)
+            setOnImportClickListener(::launchPhotoImport)
+            setOnFxClickListener(::showRetroFxDialog)
+            setRetroFxState(cameraSettings.retroFrameMode, cameraSettings.lightLeakEnabled)
+            setIso800(harinezumiIso800)
+            setFocusMode(currentFocusMode)
+            setVideoRecording(false)
             setLensSwitchAvailable(false)
             setFlashAvailable(false)
             showMessage(getString(R.string.status_waiting_permission))
@@ -506,8 +584,11 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             updateBrowsingState()
         }, onChanged = { settings ->
             cameraSettings = settings
+            chrome.display.setQuality(settings.photoQuality)
             previewViewport.setGridEnabled(settings.gridEnabled)
             chrome.setHapticsEnabled(settings.hapticsEnabled)
+            chrome.setRetroFxState(settings.retroFrameMode, settings.lightLeakEnabled)
+            if (::retroFrameOverlay.isInitialized) retroFrameOverlay.invalidate()
         }, onRestorePurchases = ::restorePurchases,
             canUseStyle = billing::isUnlocked,
             onLockedStyleSelected = ::openPurchase,
@@ -846,6 +927,9 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             availableAfModes = characteristics.get(
                 CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES
             )?.toSet().orEmpty()
+            minimumFocusDistance = characteristics.get(
+                CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE
+            ) ?: 0f
             sensorActiveArray = characteristics.get(
                 CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE
             )
@@ -872,14 +956,19 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             val hardwareZoom = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 characteristics.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)
             } else null
-            nativeZoomRatio = hardwareZoom != null
+            nativeZoomRatio = hardwareZoom != null && selectedStyle.sensorGrid == null
             minimumZoomRatio = hardwareZoom?.lower ?: 1f
             maximumZoomRatio = hardwareZoom?.upper ?: (characteristics.get(
                 CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM
             ) ?: 1f).coerceAtLeast(1f)
+            if (selectedStyle.sensorGrid != null) {
+                minimumZoomRatio = 1f
+                maximumZoomRatio = 4f
+            }
             currentZoomRatio = (restoredZoomRatio ?: 1f).coerceIn(minimumZoomRatio, maximumZoomRatio)
             restoredZoomRatio = null
             currentCropRegion = cropRegionForRatio(currentZoomRatio)
+            applyDigitalZoom()
             flashAvailable = characteristics.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
             currentFlashMode = if (flashAvailable) restoredFlashMode ?: CameraFlashMode.OFF else CameraFlashMode.OFF
             restoredFlashMode = null
@@ -907,14 +996,24 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             val map = checkNotNull(
                 characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
             ) { "Camera has no stream configuration map" }
-            stillSizeCandidates = chooseStillSizeCandidates(map)
             stillSizeCandidateIndex = 0
-            val requestedCaptureSize = stillSizeCandidates.first()
             val performance = previewPerformancePolicies.getOrPut(cameraId) { PreviewPerformancePolicy() }
             performance.startSession(SystemClock.elapsedRealtime())
             previewFrameRateBudget = performance.frameRateBudget
             previewOutputShortEdgeLimit = performance.tier.maximumOutputShortEdge
-            val size = chooseEngineSize(map, requestedCaptureSize, performance.tier)
+            val budget = stillMemoryBudget()
+            fun plan(format: Int, tier: PreviewQualityTier): StreamPlan? {
+                val sizes = map.getOutputSizes(format)?.takeIf { it.isNotEmpty() } ?: return null
+                val still = chooseStillSizeCandidates(sizes, budget)
+                if (still.isEmpty()) return null
+                return StreamPlan(chooseEngineSize(sizes, still.first(), tier), still)
+            }
+            val gpu = plan(android.graphics.ImageFormat.PRIVATE, performance.tier)
+            val cpu = plan(android.graphics.ImageFormat.YUV_420_888, PreviewQualityTier.LOW)
+            val primary = checkNotNull(gpu ?: cpu) { "No memory-safe camera stream" }
+            stillSizeCandidates = primary.still
+            val requestedCaptureSize = primary.still.first()
+            val size = primary.preview
             engineSize = size
 
             val texture = checkNotNull(preview.surfaceTexture)
@@ -931,13 +1030,13 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             val outputRotation = relativeCameraRotation(characteristics, currentLensFacing)
             currentOutputRotation = outputRotation
             val resources = CameraResources(
-                generation, selectedStyle, size, stillSizeCandidates.toList(),
+                generation, selectedStyle, primary, cpu,
                 processedPreviewSurface, outputRotation, manager, cameraId, handler,
-                performance.tier, performance.frameRateBudget,
+                performance.tier, performance.frameRateBudget, preferCpuFallback = gpu == null,
             )
             Log.i(LOG_TAG, "Preview configuration camera=$cameraId tier=${performance.tier} input=${size.width}x${size.height} output=${outputSize.width}x${outputSize.height} fps=${performance.frameRateBudget}")
             cameraResources = resources
-            val captureSize = resources.stillCandidates.first()
+            val captureSize = sensorGrid(resources.style, size, requestedCaptureSize) ?: requestedCaptureSize
             chrome.setCaptureSize(captureSize.width, captureSize.height)
             lastPreviewProgressMillis = SystemClock.elapsedRealtime()
             chrome.showMessage(
@@ -963,10 +1062,12 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         }
     }
 
-    private fun chooseEngineSize(map: StreamConfigurationMap, captureSize: Size, tier: PreviewQualityTier): Size {
-        val sizes = checkNotNull(map.getOutputSizes(android.graphics.ImageFormat.PRIVATE)) {
-            "Camera has no PRIVATE output sizes"
-        }
+    private fun sensorGrid(style: CameraStyle, preview: Size, still: Size) =
+        style.sensorGrid?.fitSensorGrid(
+            PreviewSize(preview.width, preview.height), PreviewSize(still.width, still.height),
+        )?.let { Size(it.width, it.height) }
+
+    private fun chooseEngineSize(sizes: Array<Size>, captureSize: Size, tier: PreviewQualityTier): Size {
         val chosen = selectPreviewSize(
             sizes.map { PreviewSize(it.width, it.height) },
             captureSize.width.toDouble() / captureSize.height,
@@ -975,22 +1076,29 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         return Size(chosen.width, chosen.height)
     }
 
-    private fun chooseStillSizeCandidates(map: StreamConfigurationMap): List<Size> {
-        val sizes = checkNotNull(map.getOutputSizes(android.graphics.ImageFormat.PRIVATE)) {
-            "Camera has no PRIVATE still output sizes"
-        }
+    private fun stillMemoryBudget(): Long {
         val memory = getSystemService(ActivityManager::class.java)
-        val deviceBudget = when {
-            memory.isLowRamDevice || memory.memoryClass <= 128 -> 3_200_000L
-            memory.memoryClass <= 192 -> 5_000_000L
-            else -> MAXIMUM_STILL_PIXELS
-        }
-        val bounded = sizes.filter {
-            it.width.toLong() * it.height <= minOf(
-                deviceBudget, selectedStyle.maximumCapturePixels, cameraSettings.photoQuality.maxPixels
-            )
-        }.ifEmpty { listOf(sizes.minBy { it.width.toLong() * it.height }) }
-            .sortedByDescending { it.width.toLong() * it.height }
+        val memoryInfo = runCatching {
+            ActivityManager.MemoryInfo().also(memory::getMemoryInfo)
+        }.getOrNull()
+        val deviceBudget = StillCaptureBudget.maximumPixels(
+            memoryClassMb = memory.memoryClass,
+            lowRamDevice = memory.isLowRamDevice,
+            availableMemoryBytes = memoryInfo?.availMem,
+            lowMemory = memoryInfo?.lowMemory == true,
+            configuredMaximum = MAXIMUM_STILL_PIXELS,
+        )
+        Log.i(LOG_TAG, "Still memory ceiling pixels=$deviceBudget available_bytes=${memoryInfo?.availMem ?: -1L} low_memory=${memoryInfo?.lowMemory}")
+        return deviceBudget
+    }
+
+    private fun chooseStillSizeCandidates(sizes: Array<Size>, deviceBudget: Long): List<Size> {
+        val bounded = StillCaptureBudget.supportedSizes(
+            supported = sizes.toList(),
+            deviceMaximumPixels = deviceBudget,
+            requestedMaximumPixels = minOf(selectedStyle.maximumCapturePixels, cameraSettings.photoQuality.maxPixels),
+        ) { it.width.toLong() * it.height }
+        if (bounded.isEmpty()) return emptyList()
         // Prefer the intended field of view before pixel count (e.g. avoid 16:9
         // streams when the new daylight study is a 4:3 camera).
         val preferred = selectedStyle.preferredInputAspect?.let { targetAspect ->
@@ -1033,21 +1141,35 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                 var lastFailure: Throwable? = null
                 var created: PhyToyCameraSession? = null
                 var acceptedIndex = startIndex
-                for (index in startIndex until resources.stillCandidates.size) {
+                for (index in startIndex until resources.plan.still.size) {
                     if (!isCurrent(resources)) return@lifecycle
-                    val captureSize = resources.stillCandidates[index]
+                    val captureSize = resources.plan.still[index]
                     try {
-                        created = PhyToyCameraSession.open(
+                        val grid = sensorGrid(resources.style, resources.plan.preview, captureSize)
+                        val candidate = PhyToyCameraSession.open(
                             context = engineContext,
-                            width = resources.size.width,
-                            height = resources.size.height,
+                            width = resources.plan.preview.width,
+                            height = resources.plan.preview.height,
                             stillWidth = captureSize.width,
                             stillHeight = captureSize.height,
                             outputSurface = resources.outputSurface,
                             outputRotationDegrees = resources.outputRotation,
                             processingFrameRateLimit = CAMERA_PREVIEW_FPS,
-                            toyProfileAsset = resources.style.toyProfileAsset,
+                            toyProfileAsset = activeProfileAsset(resources.style),
+                            preferCpuFallback = resources.preferCpuFallback,
+                            sensorWidth = grid?.width ?: 0,
+                            sensorHeight = grid?.height ?: 0,
                         )
+                        if (candidate.isCpuFallback && !resources.preferCpuFallback) {
+                            // Native fallback created readers using PRIVATE dimensions.
+                            // Recreate them with sizes advertised for YUV before opening Camera2.
+                            candidate.close()
+                            checkNotNull(resources.cpu) { "No safe YUV stream for CPU fallback" }
+                            resources.preferCpuFallback = true
+                            enqueueEngineCreation(resources, 0, existingCamera)
+                            return@lifecycle
+                        }
+                        created = candidate
                         acceptedIndex = index
                         break
                     } catch (error: Throwable) {
@@ -1057,7 +1179,12 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                             error)
                     }
                 }
-                val engine = created ?: throw IllegalStateException("No compatible PRIVATE still stream", lastFailure)
+                if (created == null && !resources.preferCpuFallback && resources.cpu != null) {
+                    resources.preferCpuFallback = true
+                    enqueueEngineCreation(resources, 0, existingCamera)
+                    return@lifecycle
+                }
+                val engine = created ?: throw IllegalStateException("No compatible camera stream", lastFailure)
                 if (!resources.engineOwner.install(engine)) return@lifecycle
                 if (!isCurrent(resources)) {
                     // The queue also owns unpublished engines; no UI callback is
@@ -1066,8 +1193,8 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                     return@lifecycle
                 }
                 val index = acceptedIndex
-                val captureSize = resources.stillCandidates[index]
-                engine.setPreviewFrameRateBudget(resources.processingFrameRateLimit)
+                val captureSize = Size(engine.stillCaptureWidth, engine.stillCaptureHeight)
+                engine.setPreviewFrameRateBudget(if (engine.isCpuFallback) minOf(15, resources.processingFrameRateLimit) else resources.processingFrameRateLimit)
                 val processingFps = engine.snapshot().targetProcessingFps
                 mainHandler.post {
                     if (!isCurrent(resources)) {
@@ -1076,11 +1203,17 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                     }
                     if (!resources.engineOwner.mayPublish(engine)) return@post
                     engineSession = engine
+                    engineSize = resources.plan.preview
+                    stillSizeCandidates = resources.plan.still
+                    Log.i(LOG_TAG, "Active camera input cpu=${engine.isCpuFallback} preview=${resources.plan.preview} still=${resources.plan.still[index]} output=$captureSize")
                     stillSize = captureSize
                     stillSizeCandidateIndex = index
                     resources.stillIndex = index
                     desiredCameraFps = processingFps
                     lastPreviewProgressMillis = SystemClock.elapsedRealtime()
+                    if (engine.isCpuFallback && resources.previewTier != PreviewQualityTier.LOW) {
+                        previewPerformancePolicies[resources.cameraId]?.forceLowTier()
+                    }
                     chrome.setCaptureSize(captureSize.width, captureSize.height)
                     if (existingCamera != null) {
                         chrome.showMessage(getString(R.string.status_stream_fallback,
@@ -1210,7 +1343,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                             mainHandler.post publishSession@{
                                 if (!isCurrent(resources) || resources.session !== session) return@publishSession
                                 captureSession = session
-                                val captureSize = resources.stillCandidates[resources.stillIndex]
+                                val captureSize = Size(engine.stillCaptureWidth, engine.stillCaptureHeight)
                                 resources.handler.post startPreview@{
                                     if (!isCurrent(resources) || resources.session !== session || resources.engine !== engine) return@startPreview
                                     try {
@@ -1282,7 +1415,14 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         engineSession = null
         captureSession = null
         stillSize = null
-        enqueueEngineCreation(resources, resources.stillIndex + 1, existingCamera = camera)
+        val nextIndex = resources.stillIndex + 1
+        if (nextIndex >= resources.plan.still.size && !resources.preferCpuFallback && resources.cpu != null) {
+            Log.w(LOG_TAG, "All PRIVATE still streams rejected by Camera2; falling back to YUV_420_888 CPU pipeline")
+            resources.preferCpuFallback = true
+            enqueueEngineCreation(resources, startIndex = 0, existingCamera = camera)
+        } else {
+            enqueueEngineCreation(resources, nextIndex, existingCamera = camera)
+        }
     }
 
     private fun selectCameraFpsRange(target: Int = desiredCameraFps): Range<Int>? {
@@ -1378,6 +1518,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
             set(CaptureRequest.CONTROL_AF_MODE, controls?.afMode ?: selectedAfMode())
             set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_IDLE)
+            applyFocusDistance(this, controls?.afMode ?: selectedAfMode())
             set(CaptureRequest.CONTROL_AE_MODE, selectedAutoexposureMode(controls?.flashMode ?: currentFlashMode))
             set(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_AUTO)
             if (autoexposureLockAvailable) {
@@ -1498,11 +1639,18 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         currentZoomRatio = clamped
         currentCropRegion = cropRegionForRatio(clamped)
         chrome.setZoomRatio(clamped)
-        requestCameraControlUpdate()
+        if (selectedStyle.sensorGrid != null) applyDigitalZoom() else requestCameraControlUpdate()
+    }
+
+    private fun applyDigitalZoom() {
+        val ratio = if (selectedStyle.sensorGrid != null) currentZoomRatio else 1f
+        preview.setTransform(android.graphics.Matrix().apply {
+            setScale(ratio, ratio, preview.width / 2f, preview.height / 2f)
+        })
     }
 
     private fun cropRegionForRatio(ratio: Float): Rect? = sensorActiveArray?.let { activeArray ->
-            val cropRatio = if (nativeZoomRatio) 1f else ratio
+            val cropRatio = if (nativeZoomRatio || selectedStyle.sensorGrid != null) 1f else ratio
             val width = (activeArray.width() / cropRatio).roundToInt().coerceAtLeast(2)
             val height = (activeArray.height() / cropRatio).roundToInt().coerceAtLeast(2)
             val left = activeArray.left + (activeArray.width() - width) / 2
@@ -1553,6 +1701,18 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
     }
 
     private fun selectedAfMode(): Int = when {
+        currentFocusMode == CameraFocusMode.DISTANT &&
+            CaptureRequest.CONTROL_AF_MODE_OFF in availableAfModes && minimumFocusDistance > 0f -> {
+            CaptureRequest.CONTROL_AF_MODE_OFF
+        }
+        currentFocusMode == CameraFocusMode.MACRO &&
+            CaptureRequest.CONTROL_AF_MODE_OFF in availableAfModes && minimumFocusDistance > 0f -> {
+            CaptureRequest.CONTROL_AF_MODE_OFF
+        }
+        currentFocusMode == CameraFocusMode.MACRO &&
+            CaptureRequest.CONTROL_AF_MODE_MACRO in availableAfModes -> {
+            CaptureRequest.CONTROL_AF_MODE_MACRO
+        }
         touchFocusActive && CaptureRequest.CONTROL_AF_MODE_AUTO in availableAfModes -> {
             CaptureRequest.CONTROL_AF_MODE_AUTO
         }
@@ -1563,6 +1723,92 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             CaptureRequest.CONTROL_AF_MODE_AUTO
         }
         else -> CaptureRequest.CONTROL_AF_MODE_OFF
+    }
+
+    private fun applyFocusDistance(builder: CaptureRequest.Builder, afMode: Int) {
+        if (afMode != CaptureRequest.CONTROL_AF_MODE_OFF || minimumFocusDistance <= 0f) return
+        when (currentFocusMode) {
+            CameraFocusMode.DISTANT -> builder.set(CaptureRequest.LENS_FOCUS_DISTANCE, 0f)
+            CameraFocusMode.MACRO -> builder.set(CaptureRequest.LENS_FOCUS_DISTANCE, minimumFocusDistance)
+            CameraFocusMode.AUTO -> Unit
+        }
+    }
+
+    private fun activeProfileAsset(style: CameraStyle): String =
+        if (harinezumiIso800 && style.iso800ProfileAsset != null) style.iso800ProfileAsset
+        else style.toyProfileAsset
+
+    private fun toggleHarinezumiIso() {
+        if (captureInProgress || cameraOpening || retroVideoRecorder.isRecording()) return
+        if (selectedStyle.iso800ProfileAsset == null) return
+        restoredZoomRatio = currentZoomRatio
+        harinezumiIso800 = !harinezumiIso800
+        chrome.setIso800(harinezumiIso800)
+        closeCamera()
+        if (activityResumed && preview.isAvailable) ensurePermissionAndOpen()
+    }
+
+    private fun cycleFocusMode() {
+        if (!cameraReady || captureInProgress) return
+        currentFocusMode = currentFocusMode.next()
+        clearTouchFocusForControlChange()
+        chrome.setFocusMode(currentFocusMode)
+        requestCameraControlUpdate()
+        val zh = Locale.getDefault().language == "zh"
+        val hint = when (currentFocusMode) {
+            CameraFocusMode.AUTO -> if (zh) "自动对焦 AF" else "Auto focus (AF)"
+            CameraFocusMode.DISTANT -> if (zh) "远景 1m–∞ · 经典玩具机泛焦模式" else "1m–∞ · Fixed distant toy focus"
+            CameraFocusMode.MACRO -> if (zh) "微距 4cm · 贴近主体前后移动找焦" else "4cm Macro · Move closer to find focus"
+        }
+        chrome.showMessage(hint, true)
+        Log.i(LOG_TAG, "Toy focus mode changed to $currentFocusMode (minDiopters=$minimumFocusDistance)")
+    }
+
+    private fun toggleRetroVideo() {
+        if (retroVideoRecorder.isRecording()) {
+            retroVideoRecorder.stop()
+            return
+        }
+        if (!cameraReady || captureInProgress || reviewVisible) return
+        if (!billing.isUnlocked(selectedStyle)) {
+            openPurchase(selectedStyle)
+            return
+        }
+        val portrait = resources.configuration.orientation != Configuration.ORIENTATION_LANDSCAPE
+        chrome.setVideoRecording(true, 0)
+        retroVideoRecorder.start(
+            engineProvider = { engineSession },
+            portrait = portrait,
+            digitalZoom = if (selectedStyle.sensorGrid != null) ({ currentZoomRatio }) else ({ 1f }),
+            dateStampMode = cameraSettings.dateStampMode,
+            frameMode = cameraSettings.retroFrameMode,
+            lightLeakEnabled = cameraSettings.lightLeakEnabled,
+            styleCode = selectedStyle.shortCode,
+            styleName = selectedStyle.uiName(this),
+            onTickSeconds = { seconds ->
+                mainHandler.post {
+                    if (!isDestroyed && retroVideoRecorder.isRecording()) {
+                        chrome.setVideoRecording(true, seconds)
+                    }
+                }
+            },
+            onFinished = { result ->
+                mainHandler.post {
+                    if (isDestroyed) return@post
+                    chrome.setVideoRecording(false, 0)
+                    result.onSuccess { saved ->
+                        chrome.showVideoSavedBanner(
+                            text = getString(R.string.toy_video_saved, saved.durationSeconds),
+                            onPlay = { openVideo(saved.uri) },
+                            onShare = { shareVideo(saved.uri, saved.displayName) },
+                        )
+                    }.onFailure { error ->
+                        Log.e(LOG_TAG, "8mm video recording failed", error)
+                        chrome.showMessage(getString(R.string.photo_failed, getString(R.string.photo_retry_hint)), true)
+                    }
+                }
+            },
+        )
     }
 
     private fun applyMeteringRegion(builder: CaptureRequest.Builder, selectedRegion: MeteringRectangle? = meteringRegion) {
@@ -1581,9 +1827,10 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         val previewSize = engineSize ?: return
         val viewWidth = preview.width.takeIf { it > 0 } ?: return
         val viewHeight = preview.height.takeIf { it > 0 } ?: return
+        val digital = if (selectedStyle.sensorGrid != null) currentZoomRatio else 1f
         val source = mapPreviewPointToSensor(
-            viewX = viewX,
-            viewY = viewY,
+            viewX = RetroGeometry.sensorPoint(viewX / viewWidth, digital) * viewWidth,
+            viewY = RetroGeometry.sensorPoint(viewY / viewHeight, digital) * viewHeight,
             viewWidth = viewWidth,
             viewHeight = viewHeight,
             sourceWidth = previewSize.width,
@@ -1719,6 +1966,10 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
 
     @Suppress("DEPRECATION")
     private fun capturePhoto() {
+        if (retroVideoRecorder.isRecording()) {
+            retroVideoRecorder.stop()
+            return
+        }
         val unlocked = billing.isUnlocked(selectedStyle)
         Log.i(LOG_TAG, "Capture action style=${selectedStyle.name} unlocked=$unlocked ready=$cameraReady capturing=$captureInProgress browsing=$reviewVisible")
         if (captureInProgress || reviewVisible) return
@@ -1779,12 +2030,13 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                     }
                     mainHandler.post {
                         if (captureInProgress && generation == cameraGeneration) {
-                            chrome.updateCaptureMessage(
-                                getString(R.string.capturing_high_resolution)
-                            )
+                            chrome.capturePhase("EXP")
                         }
                     }
-                    engine.captureStillFrame(CAPTURE_TIMEOUT_MILLIS) {
+                    engine.captureStillFrame(
+                        timeoutMillis = CAPTURE_TIMEOUT_MILLIS,
+                        captureOriginal = cameraSettings.keepOriginal,
+                    ) {
                         submitStillCapture(
                             camera,
                             cameraSession,
@@ -1799,17 +2051,22 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                 }
                 mainHandler.post {
                     if (captureInProgress && generation == cameraGeneration) {
-                        chrome.updateCaptureMessage(
-                            getString(R.string.processing_photo, captureStyle.name(this))
-                        )
+                        chrome.capturePhase("PROC")
                     }
                 }
                 val metadata = metadataCollector.await(STILL_RESULT_TIMEOUT_MILLIS)
+                mainHandler.post {
+                    if (!isDestroyed && generation == cameraGeneration) chrome.capturePhase("WRITE")
+                }
                 val savedResult = photoStore.save(
                     frame,
                     metadata,
+                    if (captureStyle.sensorGrid != null) captureControls.zoomRatio else 1f,
                     resources.displayMetrics.widthPixels,
                     resources.displayMetrics.heightPixels,
+                    cameraSettings.dateStampMode,
+                    cameraSettings.retroFrameMode,
+                    cameraSettings.lightLeakEnabled,
                 )
                 val saved = savedResult.photo
                 if (!photoLibrary.record(saved, captureMetadata.capturedAtMillis)) {
@@ -1924,7 +2181,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                 ) {
                     mainHandler.post {
                         if (captureInProgress && generation == cameraGeneration) {
-                            chrome.updateCaptureMessage(getString(R.string.metering_exposure))
+                            chrome.capturePhase("AE")
                         }
                     }
                 }
@@ -2000,6 +2257,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             set(CaptureRequest.CONTROL_CAPTURE_INTENT, CaptureRequest.CONTROL_CAPTURE_INTENT_STILL_CAPTURE)
             set(CaptureRequest.CONTROL_AF_MODE, controls.afMode)
             set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_IDLE)
+            applyFocusDistance(this, controls.afMode)
             set(CaptureRequest.CONTROL_AE_MODE, selectedAutoexposureMode(controls.flashMode))
             set(CaptureRequest.CONTROL_AE_PRECAPTURE_TRIGGER, CaptureRequest.CONTROL_AE_PRECAPTURE_TRIGGER_IDLE)
             set(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_AUTO)
@@ -2203,6 +2461,16 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
     @Deprecated("Activity result bridge supports the minimum Android version")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == PHOTO_IMPORT_REQUEST) {
+            val uri = data?.data
+            if (resultCode == RESULT_OK && uri != null) importAndDevelopPhoto(uri)
+            return
+        }
+        if (requestCode == VIDEO_IMPORT_REQUEST) {
+            val uri = data?.data
+            if (resultCode == RESULT_OK && uri != null) importAndConvertVideo(uri)
+            return
+        }
         if (requestCode != PHOTO_DELETE_REQUEST) return
         val pending = pendingDeletePhoto ?: return
         pendingDeletePhoto = null
@@ -2211,6 +2479,285 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         else {
             review.setBusy(false)
             Toast.makeText(this, R.string.photo_delete_cancelled, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun launchPhotoImport() {
+        if (captureInProgress || retroVideoRecorder.isRecording()) return
+        if (!billing.isUnlocked(selectedStyle)) {
+            openPurchase(selectedStyle)
+            return
+        }
+        chrome.fxDock.showImport(
+            styleName = selectedStyle.uiName(this),
+            onImportPhoto = { launchDocumentPicker("image/*", PHOTO_IMPORT_REQUEST) },
+            onImportVideo = { launchDocumentPicker("video/*", VIDEO_IMPORT_REQUEST) },
+        )
+    }
+
+    private fun launchDocumentPicker(mimeType: String, requestCode: Int) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = mimeType
+        }
+        runCatching {
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, requestCode)
+        }.onFailure { error ->
+            Log.e(LOG_TAG, "Unable to open media picker for $mimeType", error)
+            chrome.showMessage(getString(R.string.photo_failed, getString(R.string.photo_retry_hint)), true)
+        }
+    }
+
+    private fun showRetroFxDialog() {
+        if (captureInProgress || retroVideoRecorder.isRecording()) return
+        chrome.fxDock.showFx(
+            initialFrame = cameraSettings.retroFrameMode,
+            initialLeak = cameraSettings.lightLeakEnabled,
+            initialStamp = cameraSettings.dateStampMode,
+        ) { frame, leak, stamp ->
+            val updated = cameraSettings.copy(
+                retroFrameMode = frame,
+                lightLeakEnabled = leak,
+                dateStampMode = stamp,
+            )
+            cameraSettings = updated
+            settingsStore.update(updated)
+            chrome.setRetroFxState(updated.retroFrameMode, updated.lightLeakEnabled)
+            if (::retroFrameOverlay.isInitialized) retroFrameOverlay.invalidate()
+        }
+    }
+
+    private fun openVideo(uri: Uri) {
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "video/mp4")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        runCatching { startActivity(intent) }.onFailure { error ->
+            Log.w(LOG_TAG, "Unable to open video player", error)
+            val zh = Locale.getDefault().language == "zh"
+            Toast.makeText(this, if (zh) "请前往系统相册 Movies/PhyToy 查看" else "Open Movies/PhyToy in Gallery", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun shareVideo(uri: Uri, displayName: String) {
+        val zh = Locale.getDefault().language == "zh"
+        val share = Intent(Intent.ACTION_SEND).apply {
+            type = "video/mp4"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = android.content.ClipData.newRawUri(displayName, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        runCatching {
+            startActivity(Intent.createChooser(share, if (zh) "分享 8mm 复古视频" else "Share 8mm Video"))
+        }.onFailure { error ->
+            Log.w(LOG_TAG, "Video share failed", error)
+            Toast.makeText(this, R.string.photo_share_failed, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun importAndConvertVideo(sourceUri: Uri) {
+        if (captureInProgress || isDestroyed) return
+        val importStyle = selectedStyle
+        val profileAsset = activeProfileAsset(importStyle)
+        val settings = cameraSettings
+        val zh = Locale.getDefault().language == "zh"
+        captureInProgress = true
+        chrome.setCapturing()
+        chrome.showMessage(if (zh) "正在转换 8mm 复古视频…" else "Converting video to 8mm…")
+        photoExecutor.execute {
+            try {
+                val result = retroVideoImporter.convert(
+                    sourceUri = sourceUri,
+                    toyProfileAsset = profileAsset,
+                    styleCode = importStyle.shortCode,
+                    styleName = importStyle.uiName(this),
+                    dateStampMode = settings.dateStampMode,
+                    frameMode = settings.retroFrameMode,
+                    lightLeakEnabled = settings.lightLeakEnabled,
+                    lofiAudioEnabled = settings.lofiAudioEnabled,
+                    onProgress = { pct ->
+                        mainHandler.post {
+                            if (!isDestroyed && captureInProgress) {
+                                chrome.showMessage(
+                                    if (zh) "正在冲洗 8mm + Lo-Fi 音频 $pct%…" else "Developing 8mm + Lo-Fi audio $pct%…"
+                                )
+                            }
+                        }
+                    },
+                )
+                mainHandler.post {
+                    if (isDestroyed) return@post
+                    chrome.finishCapture()
+                    captureInProgress = false
+                    chrome.setReady(cameraReady)
+                    val audioTag = if (result.hasLoFiAudio) (if (zh) "（含 Lo-Fi 音色）" else " (Lo-Fi audio)") else ""
+                    chrome.showVideoSavedBanner(
+                        text = if (zh) "已保存 8mm 复古视频（${result.durationSeconds}s）$audioTag"
+                               else "Saved 8mm video (${result.durationSeconds}s)$audioTag",
+                        onPlay = { openVideo(result.uri) },
+                        onShare = { shareVideo(result.uri, result.displayName) },
+                    )
+                }
+            } catch (error: Throwable) {
+                Log.e(LOG_TAG, "Imported video 8mm conversion failed", error)
+                mainHandler.post {
+                    if (isDestroyed) return@post
+                    chrome.finishCapture()
+                    captureInProgress = false
+                    chrome.setReady(cameraReady)
+                    chrome.showMessage(
+                        if (zh) "视频转换失败，请换一段 MP4/MOV 视频重试" else "Video conversion failed; try another clip",
+                        true,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun importAndDevelopPhoto(sourceUri: Uri) {
+        if (captureInProgress || isDestroyed) return
+        val importStyle = selectedStyle
+        val profileAsset = activeProfileAsset(importStyle)
+        val dateStampMode = cameraSettings.dateStampMode
+        val qualityCap = cameraSettings.photoQuality.maxPixels
+        val zh = Locale.getDefault().language == "zh"
+        captureInProgress = true
+        chrome.setCapturing()
+        chrome.showMessage(if (zh) "正在冲洗导入照片…" else "Developing imported photo…")
+        photoExecutor.execute {
+            try {
+                val decoded = decodeImportedBitmap(sourceUri, minOf(importStyle.maximumCapturePixels, qualityCap, 3_200_000L))
+                val width = decoded.width
+                val height = decoded.height
+                val inputPixels = IntArray(width * height)
+                decoded.getPixels(inputPixels, 0, width, 0, 0, width, height)
+                decoded.recycle()
+
+                val renderedPixels = PhyToyCameraSession.renderArgb(
+                    context = applicationContext,
+                    argb8888 = inputPixels,
+                    width = width,
+                    height = height,
+                    toyProfileAsset = profileAsset,
+                )
+                val frame = PhyToyCameraSession.CapturedFrame(
+                    width = width,
+                    height = height,
+                    rotationDegrees = 0,
+                    argb8888 = renderedPixels,
+                )
+                val aspect = width.toFloat() / height.toFloat()
+                val metadata = CaptureMetadata(
+                    iso = null,
+                    exposureTimeNanos = null,
+                    focalLengthMillimeters = null,
+                    lensFacing = "IMPORT",
+                    styleName = importStyle.name(this),
+                    styleCode = importStyle.shortCode,
+                    styleVersion = importStyle.profileVersion,
+                    outputAspect = aspect,
+                    maximumOutputPixels = minOf(importStyle.maximumCapturePixels, qualityCap),
+                    capturedAtMillis = System.currentTimeMillis(),
+                    zoomRatio = 1f,
+                    exposureCompensation = 0f,
+                    flashMode = CameraFlashMode.OFF,
+                )
+                val savedResult = photoStore.save(
+                    frame,
+                    metadata,
+                    1f,
+                    resources.displayMetrics.widthPixels,
+                    resources.displayMetrics.heightPixels,
+                    dateStampMode,
+                    cameraSettings.retroFrameMode,
+                    cameraSettings.lightLeakEnabled,
+                )
+                val saved = savedResult.photo
+                photoLibrary.record(saved, metadata.capturedAtMillis)
+                val libraryPhotos = runCatching { photoLibrary.list() }.getOrDefault(emptyList())
+                mainHandler.post {
+                    if (isDestroyed) {
+                        savedResult.thumbnail.recycle()
+                        savedResult.review.recycle()
+                        return@post
+                    }
+                    lastSavedPhoto = saved
+                    chrome.showThumbnail(savedResult.thumbnail)
+                    chrome.finishCapture()
+                    captureInProgress = false
+                    chrome.setReady(cameraReady)
+                    if (activityResumed) {
+                        reviewPhoto = saved
+                        reviewPhotos = listOf(saved) + libraryPhotos.filterNot { it.uri == saved.uri }
+                        updatePhotoNavigation()
+                        review.show(savedResult.review, saved)
+                        Toast.makeText(this, R.string.camera_saved_short, Toast.LENGTH_SHORT).show()
+                    } else {
+                        savedResult.review.recycle()
+                    }
+                }
+            } catch (error: Throwable) {
+                Log.e(LOG_TAG, "Imported photo develop failed", error)
+                mainHandler.post {
+                    if (isDestroyed) return@post
+                    chrome.finishCapture()
+                    captureInProgress = false
+                    chrome.setReady(cameraReady)
+                    chrome.showMessage(getString(R.string.photo_failed, getString(R.string.photo_retry_hint)), true)
+                }
+            }
+        }
+    }
+
+    private fun decodeImportedBitmap(uri: Uri, maxPixels: Long): android.graphics.Bitmap {
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri).use { stream ->
+            checkNotNull(stream) { "Unable to read selected image" }
+            android.graphics.BitmapFactory.decodeStream(stream, null, bounds)
+        }
+        check(bounds.outWidth > 0 && bounds.outHeight > 0) { "Selected file is not a valid image" }
+        var sample = 1
+        while ((bounds.outWidth.toLong() / sample) * (bounds.outHeight.toLong() / sample) > maxPixels * 2L) {
+            sample *= 2
+        }
+        val opts = android.graphics.BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
+        }
+        val raw = contentResolver.openInputStream(uri).use { stream ->
+            checkNotNull(stream) { "Unable to open selected image" }
+            checkNotNull(android.graphics.BitmapFactory.decodeStream(stream, null, opts)) { "Image decode failed" }
+        }
+        val exifOrientation = runCatching {
+            contentResolver.openInputStream(uri)?.use { stream ->
+                androidx.exifinterface.media.ExifInterface(stream).getAttributeInt(
+                    androidx.exifinterface.media.ExifInterface.TAG_ORIENTATION,
+                    androidx.exifinterface.media.ExifInterface.ORIENTATION_NORMAL,
+                )
+            } ?: androidx.exifinterface.media.ExifInterface.ORIENTATION_NORMAL
+        }.getOrDefault(androidx.exifinterface.media.ExifInterface.ORIENTATION_NORMAL)
+        val matrix = android.graphics.Matrix().apply {
+            when (exifOrientation) {
+                androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_90 -> postRotate(90f)
+                androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_180 -> postRotate(180f)
+                androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_270 -> postRotate(270f)
+                androidx.exifinterface.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> postScale(-1f, 1f)
+                androidx.exifinterface.media.ExifInterface.ORIENTATION_FLIP_VERTICAL -> postScale(1f, -1f)
+            }
+        }
+        val oriented = if (!matrix.isIdentity) {
+            android.graphics.Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true).also {
+                if (it !== raw) raw.recycle()
+            }
+        } else raw
+        val total = oriented.width.toLong() * oriented.height.toLong()
+        if (total <= maxPixels) return oriented
+        val scale = kotlin.math.sqrt(maxPixels.toDouble() / total.toDouble())
+        val targetW = (oriented.width * scale).toInt().coerceAtLeast(1)
+        val targetH = (oriented.height * scale).toInt().coerceAtLeast(1)
+        return android.graphics.Bitmap.createScaledBitmap(oriented, targetW, targetH, true).also {
+            if (it !== oriented) oriented.recycle()
         }
     }
 
@@ -2239,8 +2786,9 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         chrome.setStyle(style)
         cameraReady = false
         chrome.setReady(false)
-        chrome.showMessage(getString(R.string.status_switching_style, style.name(this)))
-        previewStyleTransition.begin(previousAspect, captureAspect(style)) {
+        lcd.visibility = if (style.sensorGrid != null) View.VISIBLE else View.GONE
+        if (::retroFrameOverlay.isInitialized) retroFrameOverlay.invalidate()
+        previewStyleTransition.begin(previousAspect, captureAspect(style), style.shortCode) {
             previewViewport.setCaptureAspect(captureAspect(style))
             closeCamera(keepStyleTransition = true)
             if (activityResumed && preview.isAvailable &&
@@ -2281,7 +2829,13 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             performance.suspendSampling(now, value.renderedFrames)
             return
         }
-        performance.observe(now, value.renderedFrames, value.lastLatencyUs, value.thermalStatus)
+        val tierChanged = performance.observe(now, value.renderedFrames, value.lastLatencyUs, value.thermalStatus)
+        if (tierChanged) {
+            Log.i(LOG_TAG, "Preview throughput stepping down tier=${performance.tier} last_us=${value.lastLatencyUs}")
+            closeCamera()
+            if (activityResumed && preview.isAvailable) ensurePermissionAndOpen()
+            return
+        }
         if (performance.frameRateBudget != previewFrameRateBudget) {
             previewFrameRateBudget = performance.frameRateBudget
             resources.engine?.setPreviewFrameRateBudget(previewFrameRateBudget)
@@ -2297,6 +2851,10 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                     val value = engine.snapshot()
                     val now = SystemClock.elapsedRealtime()
                     updatePreviewPerformance(value, now)
+                    if (engineSession !== engine) {
+                        mainHandler.postDelayed(this, 500L)
+                        return
+                    }
                     if (value.targetProcessingFps != desiredCameraFps) {
                         desiredCameraFps = value.targetProcessingFps
                     }
@@ -2581,6 +3139,8 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         private const val CAMERA_PERMISSION_REQUEST = 901
         private const val STORAGE_PERMISSION_REQUEST = 902
         private const val PHOTO_DELETE_REQUEST = 903
+        private const val PHOTO_IMPORT_REQUEST = 904
+        private const val VIDEO_IMPORT_REQUEST = 905
         private const val REVIEW_PHOTO_STATE = "review_photo"
         private const val DELETE_PHOTO_STATE = "delete_photo"
         private const val CAMERA_STYLE_STATE = "camera_style"

@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "kind": "toy",
+  "id": "phytoy.toy.classic_nc",
+  "version": "0.1.0",
+  "capture_medium_family": "digital_sensor_v1",
+  "provenance": {
+    "profile_type": "designed",
+    "calibration_status": "public_sample_approximation",
+    "target_name": "Classic NC Japanese negative film aesthetic study",
+    "source": "Market research on popular Japanese negative film camera aesthetics (rich cinema greens, warm brick reds, deep contrast, subtle teal shadows)",
+    "created_utc": "2026-12-15T00:00:00Z",
+    "license": "MIT",
+    "notes": [
+      "Inspired by classic Japanese negative color film: warm nostalgic highlights, rich forest greens, earthy reds, deep contrast toe, and subtle organic micro-grain.",
+      "All optical, matrix and electron-domain values are engineering hypotheses."
+    ]
+  },
+  "optics": {
+    "distortion": [0.004, -0.001, 0, 0],
+    "ca_scale": [1.0006, 1, 0.9995],
+    "vignette": [
+      [0.085, 0.02],
+      [0.082, 0.02],
+      [0.075, 0.02]
+    ],
+    "psf": {
+      "bases": [
+        [
+          [0.0, 0.0, 0.0, 0.0, 0.0],
+          [0.0, 0.0, 0.0, 0.0, 0.0],
+          [0.0, 0.0, 1.0, 0.0, 0.0],
+          [0.0, 0.0, 0.0, 0.0, 0.0],
+          [0.0, 0.0, 0.0, 0.0, 0.0]
+        ],
+        [
+          [0.003, 0.0133, 0.0219, 0.0133, 0.003],
+          [0.0133, 0.0596, 0.0983, 0.0596, 0.0133],
+          [0.0219, 0.0983, 0.1621, 0.0983, 0.0219],
+          [0.0133, 0.0596, 0.0983, 0.0596, 0.0133],
+          [0.003, 0.0133, 0.0219, 0.0133, 0.003]
+        ]
+      ],
+      "coefficients": [
+        [
+          [[0.46, 0.68, 0.46], [0.68, 0.86, 0.68], [0.46, 0.68, 0.46]],
+          [[0.46, 0.68, 0.46], [0.68, 0.86, 0.68], [0.46, 0.68, 0.46]],
+          [[0.46, 0.68, 0.46], [0.68, 0.86, 0.68], [0.46, 0.68, 0.46]]
+        ],
+        [
+          [[0.54, 0.32, 0.54], [0.32, 0.14, 0.32], [0.54, 0.32, 0.54]],
+          [[0.54, 0.32, 0.54], [0.32, 0.14, 0.32], [0.54, 0.32, 0.54]],
+          [[0.54, 0.32, 0.54], [0.32, 0.14, 0.32], [0.54, 0.32, 0.54]]
+        ]
+      ]
+    }
+  },
+  "sensor": {
+    "cfa": "RGGB",
+    "scene_to_sensor": [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+    "exposure_scale_e": 8600,
+    "full_well_e": 8500,
+    "conversion_gain_e_per_dn": 2.1,
+    "black_level_dn": 64,
+    "white_level_dn": 4095,
+    "adc_bits": 12,
+    "read_noise_e": 9.8,
+    "row_noise_e": 0.4,
+    "column_noise_e": 0.2,
+    "prnu_sigma": 0.0075,
+    "dsnu_e": 0.5,
+    "profile_seed": 199801
+  },
+  "isp": {
+    "white_balance": [1.032, 1.008, 0.968],
+    "sensor_to_rec2020": [
+      [1.19, -0.14, -0.05],
+      [-0.08, 1.15, -0.07],
+      [-0.02, 0.04, 0.98]
+    ],
+    "tone_curve": [
+      [0, 0],
+      [0.02, 0.004],
+      [0.065, 0.026],
+      [0.18, 0.145],
+      [0.42, 0.48],
+      [0.72, 0.86],
+      [0.92, 0.99],
+      [1.2, 1]
+    ],
+    "denoise_sigma": 0.28,
+    "sharpen_amount": 0.09,
+    "sharpen_radius": 0.65
+  },
+  "reference_sampling": {
+    "width": 1920,
+    "height": 1440
+  }
+}
