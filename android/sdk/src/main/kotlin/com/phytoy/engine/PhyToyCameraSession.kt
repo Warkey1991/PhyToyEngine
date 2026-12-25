@@ -264,6 +264,25 @@ class PhyToyCameraSession private constructor(
         }
     }
 
+    /**
+     * Hot-swaps the active toy camera profile on this live session without closing Camera2
+     * or rebuilding the Vulkan swapchain. Call off the main thread for smooth UI switching.
+     */
+    fun setToyProfile(context: Context, toyProfileAsset: String) {
+        val toy = materializeProfile(context, toyProfileAsset)
+        // Lock ordering matches captureStillFrame/captureNextFrame:
+        // captureCallLock -> lifecycleLock (short handle read only).
+        // This serializes hot-swaps against in-flight captures while keeping
+        // lifecycleLock unblocked for main-thread thermal status callbacks.
+        synchronized(captureCallLock) {
+            val handle = synchronized(lifecycleLock) {
+                check(nativeHandle != 0L) { "Camera session is closed" }
+                nativeHandle
+            }
+            nativeSetToyProfile(handle, toy.absolutePath)
+        }
+    }
+
     private fun applyThermalStatus(status: Int) {
         val thermalFrameRate = when {
             status >= PowerManager.THERMAL_STATUS_CRITICAL -> 0
@@ -404,24 +423,71 @@ class PhyToyCameraSession private constructor(
             ) { "$label dimensions exceed the supported 8192-side / 16MP memory budget" }
         }
 
+        private val profileMaterializeLock = Any()
+        private val materializedProfiles = java.util.concurrent.ConcurrentHashMap<String, File>()
+        @Volatile private var cachedProfileCacheKey: String? = null
+        @Volatile private var cleanedCacheKey: String? = null
+
+        internal fun formatProfileCacheKey(
+            baseVersion: String,
+            versionCode: Long,
+            lastUpdateTime: Long,
+        ): String = "$baseVersion-$versionCode-$lastUpdateTime"
+
+        @Suppress("DEPRECATION")
+        private fun profileCacheKey(context: Context): String {
+            cachedProfileCacheKey?.let { return it }
+            val resolved = runCatching {
+                val info = context.packageManager.getPackageInfo(context.packageName, 0)
+                val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    info.longVersionCode
+                } else {
+                    info.versionCode.toLong()
+                }
+                formatProfileCacheKey(PROFILE_CACHE_VERSION, versionCode, info.lastUpdateTime)
+            }.getOrDefault(PROFILE_CACHE_VERSION)
+            cachedProfileCacheKey = resolved
+            return resolved
+        }
+
         private fun materializeProfile(context: Context, name: String): File {
             require(name.isNotBlank() && name != "." && name != ".." &&
                 '/' !in name && '\\' !in name
             ) { "Profile asset must be a file name" }
-            val directory = File(context.noBackupFilesDir, "phytoy/$PROFILE_CACHE_VERSION")
-            check(directory.exists() || directory.mkdirs()) { "Unable to create profile cache" }
-            val target = File(directory, name)
-            // Parallel SDK clients cannot observe a half-written profile.
-            val temporary = File.createTempFile("profile-", ".tmp", directory)
-            try {
-                context.assets.open("$PROFILE_ASSET_DIRECTORY/$name").use { source ->
-                    temporary.outputStream().use(source::copyTo)
+            val cacheKey = profileCacheKey(context)
+            val mapKey = "$cacheKey/$name"
+            materializedProfiles[mapKey]?.takeIf { it.isFile && it.length() > 0L }?.let { return it }
+            synchronized(profileMaterializeLock) {
+                materializedProfiles[mapKey]?.takeIf { it.isFile && it.length() > 0L }?.let { return it }
+                val rootDirectory = File(context.noBackupFilesDir, PROFILE_ASSET_DIRECTORY)
+                val directory = File(rootDirectory, cacheKey)
+                check(directory.exists() || directory.mkdirs()) { "Unable to create profile cache" }
+                val target = File(directory, name)
+                // Parallel SDK clients cannot observe a half-written profile.
+                val temporary = File.createTempFile("profile-", ".tmp", directory)
+                try {
+                    context.assets.open("$PROFILE_ASSET_DIRECTORY/$name").use { source ->
+                        temporary.outputStream().use(source::copyTo)
+                    }
+                    check(temporary.renameTo(target)) { "Unable to install profile cache" }
+                } finally {
+                    temporary.delete()
                 }
-                check(temporary.renameTo(target)) { "Unable to install profile cache" }
-            } finally {
-                temporary.delete()
+                materializedProfiles[mapKey] = target
+                if (cleanedCacheKey != cacheKey) {
+                    cleanedCacheKey = cacheKey
+                    // Remove stale sibling directories and in-memory keys from prior APK versions.
+                    materializedProfiles.keys.removeIf { !it.startsWith("$cacheKey/") }
+                    runCatching {
+                        rootDirectory.listFiles()?.forEach { child ->
+                            if (child.isDirectory && child.name != cacheKey) {
+                                runCatching { child.deleteRecursively() }
+                            }
+                        }
+                    }
+                }
+                return target
             }
-            return target
         }
 
         @JvmStatic private external fun nativeCreate(
@@ -462,6 +528,7 @@ class PhyToyCameraSession private constructor(
         ): IntArray
         @JvmStatic private external fun nativeCancelCapture(handle: Long)
         @JvmStatic private external fun nativeSetProcessingFrameRate(handle: Long, framesPerSecond: Int)
+        @JvmStatic private external fun nativeSetToyProfile(handle: Long, toyProfilePath: String)
         @JvmStatic private external fun nativeLastError(handle: Long): String
         @JvmStatic private external fun nativeClose(handle: Long)
     }

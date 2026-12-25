@@ -84,4 +84,10 @@
     <string name="verification_yes">通过</string>
     <string name="verification_waiting">等待中</string>
     <string name="metrics_format">接收/渲染帧：%1$d / %2$d\n队列丢弃/错误：%3$d / %4$d\n温控跳帧/引擎/状态/相机 FPS：%5$d / %6$d / %7$d / %8$s\n最近/最大延迟：%9$.2f / %10$.2f ms\n滚动 P50/P95：%11$.2f / %12$.2f ms\n提交/导入/零拷贝：%13$d / %14$d / %15$d\n显示帧/重建/输出：%16$d / %17$d / %18$d×%19$d\nAImage/AHB 格式/用途：%20$d / %21$d / 0x%22$x\nVulkan 分配/内存：%23$d / %24$.1f MiB\nSynthetic Alpha 实时效果：%25$s</string>
+    <string name="toy_video_saved">8mm · %1$ds MP4</string>
+    <string name="toy_import">导入</string>
+    <string name="style_agfa_505_description">2009 复古卡片 · 柔和淡雅日杂</string>
+    <string name="style_pieni_8_description">122万像素 8mm · 暖调迷你玩具机</string>
+    <string name="style_ccd_2003_description">千禧闪光卡片 · 冷白清透 CCD</string>
+    <string name="style_classic_nc_description">日系经典负片 · 胶片青绿暖肤</string>
 </resources>

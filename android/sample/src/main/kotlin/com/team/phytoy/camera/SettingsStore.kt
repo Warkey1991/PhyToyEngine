@@ -35,7 +35,7 @@ internal data class SettingsSnapshot(
     val gridEnabled: Boolean = false,
     val soundEnabled: Boolean = true,
     val hapticsEnabled: Boolean = true,
-    val reviewAfterCapture: Boolean = true,
+    val reviewAfterCapture: Boolean = false,
     val dateStampMode: DateStampMode = DateStampMode.TODAY,
     val keepOriginal: Boolean = false,
     val retroFrameMode: RetroFrameMode = RetroFrameMode.NONE,
@@ -60,7 +60,7 @@ internal class SettingsStore(context: Context) {
         gridEnabled = preferences.getBoolean("grid_enabled", false),
         soundEnabled = preferences.getBoolean("sound_enabled", true),
         hapticsEnabled = preferences.getBoolean("haptics_enabled", true),
-        reviewAfterCapture = preferences.getBoolean("review_after_capture", true),
+        reviewAfterCapture = preferences.getBoolean("review_after_capture", false),
         dateStampMode = DateStampMode.entries.firstOrNull {
             it.name == preferences.getString("date_stamp_mode", null)
         } ?: DateStampMode.TODAY,

@@ -12,7 +12,7 @@
     <string name="billing_cancelled">Kauf abgebrochen. Diese Kamera wurde nicht freigeschaltet.</string>
     <string name="billing_error">Google Play konnte die Anfrage nicht abschließen. Erneut versuchen.</string>
     <string name="billing_loading">Verbindung mit Google Play…</string>
-    <string name="billing_not_configured">Käufe sind in dieser Version nicht verfügbar. Vorschau und die zwei kostenlosen Kameras bleiben nutzbar.</string>
+    <string name="billing_not_configured">Käufe sind in dieser Version nicht verfügbar. Vorschau und die vier kostenlosen Kameras bleiben nutzbar.</string>
     <string name="billing_pending">Zahlung ausstehend. Die Kamera wird nach Bestätigung durch Google Play freigeschaltet.</string>
     <string name="billing_preview_only">Nur Vorschau · zum Fotografieren freischalten</string>
     <string name="billing_processing">Kauf wird bestätigt…</string>
@@ -20,7 +20,7 @@
     <string name="billing_restore_failed">Käufe konnten nicht wiederhergestellt werden. Google Play-Konto und Verbindung prüfen und erneut versuchen.</string>
     <string name="billing_restored">Käufe wiederhergestellt: %1$d Kameras freigeschaltet.</string>
     <string name="billing_success">%1$s freigeschaltet. Bereit zum Fotografieren.</string>
-    <string name="billing_unavailable">Kamera konnte nicht von Google Play geladen werden. Verbindung prüfen und erneut versuchen. Die zwei kostenlosen Kameras bleiben verfügbar.</string>
+    <string name="billing_unavailable">Kamera konnte nicht von Google Play geladen werden. Verbindung prüfen und erneut versuchen. Die vier kostenlosen Kameras bleiben verfügbar.</string>
     <string name="billing_unlock_to_shoot">Diese Kamera freischalten, um ein Foto aufzunehmen</string>
     <string name="billing_verification_failed">Kauf konnte nicht bestätigt werden. Käufe wiederherstellen. Falls das Problem bleibt, den Anbieter kontaktieren.</string>
     <string name="camera_adjust_done">Fertig</string>
@@ -194,17 +194,17 @@
     <string name="purchase_back">Zurück</string>
     <string name="purchase_busy_action">Kauf wird bestätigt…</string>
     <string name="purchase_buy">Für %1$s freischalten</string>
-    <string name="purchase_buy_all">Alle Kameras kaufen · %1$s</string>
+    <string name="purchase_buy_all">Pro Lifetime freischalten · %1$s</string>
     <string name="purchase_buy_single">%1$s freischalten · %2$s</string>
     <string name="purchase_buy_unavailable">Kauf nicht verfügbar</string>
-    <string name="purchase_details">Fotografieren mit diesem Kamerastil freischalten. Fotos bleiben auf deinem Gerät. Die zwei kostenlosen Kameras bleiben verfügbar.</string>
+    <string name="purchase_details">Fotografieren mit diesem Kamerastil freischalten. Fotos bleiben auf deinem Gerät. Die vier kostenlosen Kameras bleiben verfügbar.</string>
     <string name="purchase_effect_heading">Look ansehen</string>
     <string name="purchase_one_time">Einmaliger Kauf · kein Abo</string>
     <string name="purchase_owned">Kamera freigeschaltet</string>
     <string name="purchase_payment_provider">Zahlungen werden von Google Play abgewickelt. Landeswährung und Endpreis stehen im Zahlungsfenster.</string>
     <string name="purchase_pending_action">Zahlung ausstehend</string>
     <string name="purchase_preview">Live-Vorschau testen</string>
-    <string name="purchase_preview_hint">Look kostenlos ansehen. Zum Aufnehmen und Speichern diese Kamera freischalten.</string>
+    <string name="purchase_preview_hint">Live-Vorschau und kostenlose Testaufnahmen nutzen, bevor du dauerhaft freischaltest.</string>
     <string name="purchase_price_loading">Preis wird geladen…</string>
     <string name="purchase_price_unavailable">Preis nicht verfügbar</string>
     <string name="purchase_restore">Käufe wiederherstellen</string>
@@ -348,4 +348,10 @@
         <item quantity="one">%1$d Foto · neueste zuerst</item>
         <item quantity="other">%1$d Fotos · neueste zuerst</item>
     </plurals>
+    <string name="toy_video_saved">8mm · %1$ds MP4</string>
+    <string name="toy_import">IMPORT</string>
+    <string name="style_agfa_505_description">Pastell-Kompakt 2009 · weicher Ton</string>
+    <string name="style_pieni_8_description">1,2 MP 8mm · warme Mini-Spielzeugkamera</string>
+    <string name="style_ccd_2003_description">Y2K-Digitalkamera · kühler Blitzlook</string>
+    <string name="style_classic_nc_description">Negativfilm · sattes Filmgrün</string>
 </resources>

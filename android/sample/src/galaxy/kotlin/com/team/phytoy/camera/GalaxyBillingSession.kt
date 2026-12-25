@@ -106,7 +106,7 @@ internal class GalaxyBillingSession(
         request<List<BillingProduct>>({ store.products(setOf(id), it) }) { reply ->
             val product = reply.value.orEmpty().firstOrNull { it.productId == id && it.eligible }
             if (reply.error != null || product == null) {
-                products[id] = products.getValue(id).copy(eligible = false)
+                products[id] = products.getValue(id).copy(formattedPrice = null, currencyCode = null, priceAmountMicros = null, eligible = false)
                 fail(BillingError.PRODUCT_UNAVAILABLE, reply.code)
             } else {
                 products[id] = product
@@ -125,8 +125,13 @@ internal class GalaxyBillingSession(
         publish()
         request<List<BillingProduct>>({ store.products(StyleProducts.allProductIds, it) }) { reply ->
             StyleProducts.allProductIds.forEach { id ->
-                products[id] = reply.value.orEmpty().firstOrNull { it.productId == id }
-                    ?: products.getValue(id).copy(eligible = false)
+                val fresh = if (reply.error == null) reply.value.orEmpty().firstOrNull { it.productId == id } else null
+                products[id] = if (fresh != null && fresh.eligible) {
+                    fresh
+                } else {
+                    // Clear stale formattedPrice whenever the store returns an error or marks a SKU ineligible.
+                    products.getValue(id).copy(formattedPrice = null, currencyCode = null, priceAmountMicros = null, eligible = false)
+                }
             }
             connection = if (reply.error == null) BillingConnection.READY else BillingConnection.UNAVAILABLE
             publish()
@@ -165,7 +170,12 @@ internal class GalaxyBillingSession(
                 awaitingPayment = false
                 when (val result = reply.value) {
                     GalaxyPayment.Canceled -> { requestedProduct = null; emit(BillingEvent.Canceled); finish() }
-                    GalaxyPayment.AlreadyOwned -> { refreshWanted = true; finish() }
+                    GalaxyPayment.AlreadyOwned -> {
+                        // Clear pending requestedProduct so reconciliation emits restore state instead of force-switching camera.
+                        requestedProduct = null
+                        refreshWanted = true
+                        finish()
+                    }
                     is GalaxyPayment.Paid -> {
                         if (result.receipt.itemId != id || !validReceipt(result.receipt)) fail(BillingError.VERIFICATION_FAILED)
                         else verifyNext(ArrayDeque(listOf(result.receipt)))
@@ -207,8 +217,16 @@ internal class GalaxyBillingSession(
                 if (result.getOrNull()?.acknowledged == "Y") saveGrant(receipt, queue)
                 else {
                     restoreFailed = true
-                    if (result.exceptionOrNull() is IllegalArgumentException) revoke(receipt)
-                    emit(BillingEvent.Error(BillingError.ACKNOWLEDGEMENT_FAILED))
+                    val failure = result.exceptionOrNull()
+                    val error = when {
+                        failure is IllegalArgumentException -> {
+                            revoke(receipt)
+                            BillingError.VERIFICATION_FAILED
+                        }
+                        failure != null -> BillingError.NETWORK
+                        else -> BillingError.ACKNOWLEDGEMENT_FAILED
+                    }
+                    emit(BillingEvent.Error(error))
                     persist { verifyNext(queue) }
                 }
             }

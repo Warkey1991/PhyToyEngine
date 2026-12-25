@@ -17,13 +17,11 @@ Meet **Tovi Camera** — a real-time **retro CCD, vintage toy & film camera** po
 
 Tired of over-sharpened smartphone HDR, launch ads that make you miss the moment, or sneaky weekly subscriptions? Tovi opens straight into a clean viewfinder with **zero ads, zero subscriptions, and direct saving to your phone's system Gallery**.
 
-### 10 Distinctive Vintage & Toy Cameras (6 Free Out of the Box!)
+### 10 Distinctive Vintage & Toy Cameras (4 Free + Free Pro Trials!)
 - **DH 2++ Color & B&W** *(Free)* — Vivid, painterly toy-digicam color and punchy monochrome with authentic **ISO 100 / ISO 800** switching and **1m–∞ / 4cm Macro** toy focus control.
-- **CCD 2003** *(Free)* — Crisp Y2K pocket CCD character with bright cool skin tones, vibrant cyan skies, and flash-ready highlight bloom.
-- **CLASSIC NC** *(Free)* — Classic Japanese negative film aesthetic with rich cinema greens, earthy reds, and deep organic shadow contrast.
 - **AGFA 505** *(Free)* — Calm, airy 2009 compact-camera nostalgia with soft lifted shadows and gentle pastel tones.
 - **PIENI 8** *(Free)* — Ultra-mini 1.2 MP 8mm-inspired toy camera with soft plastic optics, warm vintage amber cast, and tiny-sensor texture.
-- **DIGITAL 01 · PLASTIC 82 · STREET 84 · FISHEYE 05** *(Optional one-time unlock or Lifetime All-Access)* — Square plastic optics, punchy 2:3 street color, and circular fisheye barrel character.
+- **CCD 2003 · CLASSIC NC · DIGITAL 01 · PLASTIC 82 · STREET 84 · FISHEYE 05** *(Free No-Watermark Trial Shots + Lifetime Pro One-Time Unlock)* — Y2K metallic pocket CCD, Japanese classic negative film, Lomo warm vignette, gritty street monochrome, and 180° spherical fisheye.
 
 ### Built for Real Everyday Shooting
 - **Real-Time Viewfinder**: See the exact optical distortion, lens softness, sensor noise, and color science live before you press the shutter.
@@ -32,7 +30,7 @@ Tired of over-sharpened smartphone HDR, launch ads that make you miss the moment
 - **Glowing Quartz Date Stamp**: Toggle classic `'98`, `'06`, `'09`, or today's amber-orange quartz timestamp on both photos and 8mm videos.
 - **Keep Original Photo**: Optionally save a clean, unprocessed copy alongside every retro shot so you never risk losing a memory.
 - **Private & Local-Only**: All processing runs 100% offline on your device and saves directly to `Pictures/PhyToy` and `Movies/PhyToy`. Uninstalling never deletes your photos.
-- **Zero Ads · No Subscriptions**: Enjoy 6 full cameras free with no watermarks or launch ads. Unlock extra cameras with a transparent one-time purchase—never recurring fees.
+- **Zero Ads · No Subscriptions**: Enjoy 4 iconic cameras free forever plus free no-watermark Pro trials for CCD 2003, Classic NC, Darkroom frames/light leaks, and Video-to-8mm Lo-Fi conversion. Unlock everything forever with one transparent purchase.
 
 ---
 
@@ -49,13 +47,11 @@ Tired of over-sharpened smartphone HDR, launch ads that make you miss the moment
 
 没有打断抓拍的开屏广告，没有套路自动续费订阅，成片直接写入系统相册，离线即开即拍。
 
-### 10 款经典复古机身（内置 6 款免费畅拍！）
+### 10 款经典复古机身（4 款永久免费 + 6 款 PRO 免费无水印试用）
 - **DH 2++ 彩色 / 黑白**（免费）：浓郁如油画的经典玩具数码色彩与深邃黑白，支持 **ISO 100 / ISO 800** 双档切换及 **远景 1m–∞ / 4cm 微距** 玩具对焦拨杆。
-- **CCD 2003**（免费）：千禧年 Y2K 口袋 CCD 质感，通透冷白肤色、清亮青蓝天空与直闪高光柔晕。
-- **CLASSIC NC**（免费）：日系经典负片风味，浓郁电影青绿、暖调砖红与富有张力的暗部反差。
 - **AGFA 505**（免费）：2009 年复古卡片机的松弛空气感，轻抬柔暗部与淡雅怀旧色调。
 - **PIENI 8**（免费）：122 万像素超迷你 8mm 玩具机，柔焦塑料镜头与暖琥珀复古颗粒。
-- **DIGITAL 01 · PLASTIC 82 · STREET 84 · FISHEYE 05**（可选单机买断或全系列永久解锁）。
+- **CCD 2003 · CLASSIC NC · DIGITAL 01 · PLASTIC 82 · STREET 84 · FISHEYE 05**（支持免费无水印实拍试用 + PRO 一次永久买断）：涵盖千禧年金属 CCD、日系经典负片、LOMO 暖金暗角、高反差街拍黑白与 180° 鱼眼。
 
 ### 核心特色
 - **相册导入冲洗**：一键导入手机已有照片，套用全部物理相机引擎并自动加上复古日期戳。

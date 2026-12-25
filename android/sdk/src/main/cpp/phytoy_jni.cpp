@@ -274,6 +274,24 @@ public:
                  std::to_string(frames_per_second) + " fps");
     }
 
+    void set_toy_profile(const std::string& toy_profile_path) {
+        // Track in-flight hot-swaps via callback_mutex_ so close() cannot proceed
+        // past its drain barrier to join worker_ or destroy engine_ while we run.
+        // Because close() sets closing_ under callback_mutex_ before draining,
+        // the check below is strictly ordered against close().
+        CallbackGuard callback(*this);
+        if (closing_.load() || engine_ == nullptr) {
+            throw std::runtime_error("camera session is closing");
+        }
+        // Core pte_engine_set_toy_profile loads the package outside engine->mutex
+        // and swaps engine->toy atomically under engine->mutex, so we avoid holding
+        // render_mutex_ during file I/O while CallbackGuard keeps engine_ alive.
+        require_engine(
+            pte_engine_set_toy_profile(engine_, toy_profile_path.c_str()),
+            engine_, "pte_engine_set_toy_profile");
+        log_info("Hot-swapped toy profile: " + toy_profile_path);
+    }
+
     std::vector<jlong> snapshot() const {
         const auto [p50_latency_us, p95_latency_us] = latency_percentiles();
         return {
@@ -387,6 +405,7 @@ public:
         }
         {
             std::unique_lock lock(callback_mutex_);
+            closing_.store(true);
             callback_finished_.wait(lock, [this] { return callbacks_in_flight_ == 0U; });
         }
         {
@@ -1330,6 +1349,16 @@ Java_com_phytoy_engine_PhyToyCameraSession_nativeSetProcessingFrameRate(
     JNIEnv* environment, jclass, jlong handle, jint frames_per_second) {
     try {
         session_from(handle)->set_processing_frame_rate(frames_per_second);
+    } catch (const std::exception& exception) {
+        throw_java(environment, exception);
+    }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_phytoy_engine_PhyToyCameraSession_nativeSetToyProfile(
+    JNIEnv* environment, jclass, jlong handle, jstring toy_profile) {
+    try {
+        session_from(handle)->set_toy_profile(utf8(environment, toy_profile));
     } catch (const std::exception& exception) {
         throw_java(environment, exception);
     }

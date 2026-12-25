@@ -253,6 +253,43 @@ void pte_engine_destroy(pte_engine_t* engine) {
     delete engine;
 }
 
+pte_status_t pte_engine_set_toy_profile(
+    pte_engine_t* engine,
+    const char* toy_profile_package_path) {
+    if (engine == nullptr || toy_profile_package_path == nullptr) {
+        store_global_error("engine and toy_profile_package_path are required");
+        return PTE_STATUS_INVALID_ARGUMENT;
+    }
+    try {
+        // Perform file I/O and package parsing outside engine->mutex so live
+        // preview/capture frames are not stalled during hot-swap loading.
+        phytoy::ToyProfile next = phytoy::load_toy_profile_package(
+            std::filesystem::path(toy_profile_package_path));
+        return with_locked_engine(*engine, "unknown toy-profile reload error", [&]() {
+            engine->toy = std::move(next);
+            if (engine->vulkan) engine->vulkan->invalidate_preview_profile();
+            return PTE_STATUS_OK;
+        });
+    } catch (const std::filesystem::filesystem_error& exception) {
+        const std::string message = exception.what();
+        return with_locked_engine(*engine, "unknown toy-profile reload error", [&]() {
+            store_engine_error(*engine, message.c_str());
+            return PTE_STATUS_IO_ERROR;
+        });
+    } catch (const std::exception& exception) {
+        const std::string message = exception.what();
+        return with_locked_engine(*engine, "unknown toy-profile reload error", [&]() {
+            store_engine_error(*engine, message.c_str());
+            return PTE_STATUS_PROFILE_ERROR;
+        });
+    } catch (...) {
+        return with_locked_engine(*engine, "unknown toy-profile reload error", [&]() {
+            store_engine_error(*engine, "unknown toy-profile reload error");
+            return PTE_STATUS_INTERNAL_ERROR;
+        });
+    }
+}
+
 uint32_t pte_backend_is_available(pte_backend_t backend) {
     if (backend == PTE_BACKEND_CPU || backend == PTE_BACKEND_AUTO) return 1U;
     if (backend == PTE_BACKEND_VULKAN) return phytoy::vulkan_backend_available() ? 1U : 0U;

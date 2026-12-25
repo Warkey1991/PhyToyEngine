@@ -9,6 +9,7 @@ import com.samsung.android.sdk.iap.lib.constants.HelperDefine
 import com.samsung.android.sdk.iap.lib.helper.IapHelper
 import com.samsung.android.sdk.iap.lib.vo.ErrorVo
 import java.util.concurrent.Executors
+import kotlin.math.roundToLong
 
 /** Production Samsung SDK adapter. Permanent Items are acknowledged and never consumed. */
 internal class GalaxyBillingController(
@@ -29,16 +30,22 @@ internal class GalaxyBillingController(
         object : GalaxyStore {
             override fun products(ids: Set<String>, done: (GalaxyReply<List<BillingProduct>>) -> Unit) {
                 helper.getProductsDetails(ids.joinToString(",")) { error, details ->
-                    Log.i("ToviBilling", "Galaxy catalog code=${error.errorCode} requested=${ids.sorted()}")
+                    Log.i("PhyToyBilling", "Galaxy catalog code=${error.errorCode} requested=${ids.sorted()}")
                     if (error.errorCode != IapHelper.IAP_ERROR_NONE) done(failure(error))
                     else done(GalaxyReply(value = ids.map { id ->
                         val product = details.orEmpty().firstOrNull { it.itemId == id }
                         val eligible = product != null && product.type.equals("item", true) &&
                             !product.itemPriceString.isNullOrBlank() && !product.currencyCode.isNullOrBlank()
-                        Log.i("ToviBilling", "Galaxy product=$id eligible=$eligible price=${product?.itemPriceString.orEmpty()} currency=${product?.currencyCode.orEmpty()}")
+                        Log.i("PhyToyBilling", "Galaxy product=$id eligible=$eligible price=${product?.itemPriceString.orEmpty()} currency=${product?.currencyCode.orEmpty()}")
+                        val priceMicros = product?.takeIf { eligible }?.itemPrice
+                            ?.takeIf { it.isFinite() && it > 0.0 }
+                            ?.let { (it * 1_000_000.0).roundToLong() }
+                            ?.takeIf { it > 0L }
                         BillingProduct(StyleProducts.styleForProduct(id), id,
                             formattedPrice = product?.itemPriceString?.takeIf { eligible },
-                            currencyCode = product?.currencyCode?.takeIf { eligible }, eligible = eligible)
+                            currencyCode = product?.currencyCode?.takeIf { eligible },
+                            priceAmountMicros = priceMicros,
+                            eligible = eligible)
                     }))
                 }
             }
@@ -89,12 +96,12 @@ internal class GalaxyBillingController(
                 return GalaxyTimer { handler.removeCallbacks(task) }
             }
         }, {
-            Log.i("ToviBilling", "Galaxy state=${it.connection} busy=${it.busy} loaded=${it.entitlementsLoaded} owned=${it.ownedProductIds.sorted()}")
+            Log.i("PhyToyBilling", "Galaxy state=${it.connection} busy=${it.busy} loaded=${it.entitlementsLoaded} owned=${it.ownedProductIds.sorted()}")
             onStateChanged(it)
         }, {
             // Public SKU/status only; never log purchase tokens, receipts or account details.
             val message = if (it is BillingEvent.Error) "Error reason=${it.reason} code=${it.responseCode}" else it.toString()
-            Log.i("ToviBilling", "Galaxy event=$message")
+            Log.i("PhyToyBilling", "Galaxy event=$message")
             onEvent(it)
         })
 

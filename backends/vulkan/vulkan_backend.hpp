@@ -32,6 +32,7 @@ public:
     [[nodiscard]] VulkanRuntimeStats stats() const noexcept;
     void set_output_window(::ANativeWindow* window, uint32_t rotation_degrees);
     void forget_ahardware_buffer(::AHardwareBuffer* buffer) noexcept;
+    void invalidate_preview_profile() noexcept;
     void render(
         const pte_frame_f32_t& frame,
         const HostProfile& host,

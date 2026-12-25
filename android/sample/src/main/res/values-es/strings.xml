@@ -12,7 +12,7 @@
     <string name="billing_cancelled">Compra cancelada. Esta cámara no se ha desbloqueado.</string>
     <string name="billing_error">Google Play no pudo completar la solicitud. Inténtalo de nuevo.</string>
     <string name="billing_loading">Conectando con Google Play…</string>
-    <string name="billing_not_configured">Las compras no están disponibles en esta versión. Puedes usar la vista previa y las dos cámaras gratuitas.</string>
+    <string name="billing_not_configured">Las compras no están disponibles en esta versión. Puedes usar la vista previa y las cuatro cámaras gratuitas.</string>
     <string name="billing_pending">Pago pendiente. La cámara se desbloqueará cuando Google Play confirme el pago.</string>
     <string name="billing_preview_only">Solo vista previa · desbloquea para fotografiar</string>
     <string name="billing_processing">Confirmando compra…</string>
@@ -20,7 +20,7 @@
     <string name="billing_restore_failed">No se pudieron restaurar las compras. Comprueba la cuenta de Google Play y la conexión y reintenta.</string>
     <string name="billing_restored">Compras restauradas: %1$d cámaras desbloqueadas.</string>
     <string name="billing_success">%1$s desbloqueada. Lista para fotografiar.</string>
-    <string name="billing_unavailable">No se pudo cargar esta cámara desde Google Play. Comprueba la conexión y reintenta. Las dos cámaras gratuitas siguen disponibles.</string>
+    <string name="billing_unavailable">No se pudo cargar esta cámara desde Google Play. Comprueba la conexión y reintenta. Las cuatro cámaras gratuitas siguen disponibles.</string>
     <string name="billing_unlock_to_shoot">Desbloquea esta cámara para hacer una foto</string>
     <string name="billing_verification_failed">No se pudo confirmar la compra. Prueba a restaurar las compras. Si persiste, contacta con el editor.</string>
     <string name="camera_adjust_done">Listo</string>
@@ -194,17 +194,17 @@
     <string name="purchase_back">Atrás</string>
     <string name="purchase_busy_action">Confirmando compra…</string>
     <string name="purchase_buy">Desbloquear por %1$s</string>
-    <string name="purchase_buy_all">Comprar todas las cámaras · %1$s</string>
+    <string name="purchase_buy_all">Desbloquear Pro de por vida · %1$s</string>
     <string name="purchase_buy_single">Desbloquear %1$s · %2$s</string>
     <string name="purchase_buy_unavailable">Compra no disponible</string>
-    <string name="purchase_details">Desbloquea la captura con este estilo. Las fotos permanecen en tu dispositivo. Las dos cámaras gratuitas siguen disponibles.</string>
+    <string name="purchase_details">Desbloquea la captura con este estilo. Las fotos permanecen en tu dispositivo. Las cuatro cámaras gratuitas siguen disponibles.</string>
     <string name="purchase_effect_heading">Ver el aspecto</string>
     <string name="purchase_one_time">Compra única · sin suscripción</string>
     <string name="purchase_owned">Cámara desbloqueada</string>
     <string name="purchase_payment_provider">Google Play gestiona el pago. La moneda local y el precio final aparecen en su pantalla de pago.</string>
     <string name="purchase_pending_action">Pago pendiente</string>
     <string name="purchase_preview">Probar vista previa en vivo</string>
-    <string name="purchase_preview_hint">Prueba el aspecto gratis. Desbloquea esta cámara para hacer y guardar fotos.</string>
+    <string name="purchase_preview_hint">Prueba la vista previa y fotos de prueba gratis antes de desbloquear para siempre.</string>
     <string name="purchase_price_loading">Cargando precio…</string>
     <string name="purchase_price_unavailable">Precio no disponible</string>
     <string name="purchase_restore">Restaurar compras</string>
@@ -349,4 +349,10 @@
         <item quantity="many">%1$d de fotos · más recientes primero</item>
         <item quantity="other">%1$d fotos · más recientes primero</item>
     </plurals>
+    <string name="toy_video_saved">8mm · %1$ds MP4</string>
+    <string name="toy_import">IMPORTAR</string>
+    <string name="style_agfa_505_description">Compacta pastel 2009 · tono suave</string>
+    <string name="style_pieni_8_description">1,2 MP 8mm · mini cámara cálida</string>
+    <string name="style_ccd_2003_description">Digital Y2K · flash frío y nítido</string>
+    <string name="style_classic_nc_description">Película negativa · verdes intensos</string>
 </resources>

@@ -59,6 +59,8 @@ internal class PhotoStore(private val context: Context) {
         dateStampMode: DateStampMode = DateStampMode.OFF,
         frameMode: RetroFrameMode = RetroFrameMode.NONE,
         lightLeakEnabled: Boolean = false,
+        brandName: String = RetroFinishingRenderer.resolveBrandWordmark(BuildConfig.PHOTO_SOFTWARE_NAME),
+        isoLabel: String = "ISO 200",
     ): SaveResult {
         val allocated = mutableListOf<Bitmap>()
         fun own(bitmap: Bitmap): Bitmap = bitmap.also { allocated.add(it) }
@@ -89,31 +91,11 @@ internal class PhotoStore(private val context: Context) {
                 styleCode = metadata.styleCode,
                 styleName = metadata.styleName,
                 capturedAtMillis = metadata.capturedAtMillis,
+                brandName = brandName,
+                isoLabel = isoLabel,
             ).also {
                 if (it !== resized) resized.recycle()
             }.let(::own)
-            frame.originalArgb8888?.let { originalPixels ->
-                runCatching {
-                    val origFrame = PhyToyCameraSession.CapturedFrame(
-                        width = frame.width,
-                        height = frame.height,
-                        rotationDegrees = frame.rotationDegrees,
-                        argb8888 = originalPixels,
-                    )
-                    val origOriented = origFrame.toOrientedBitmap()
-                    val origCropped = origOriented.centerCrop(metadata.outputAspect).also {
-                        if (it !== origOriented) origOriented.recycle()
-                    }
-                    val origFinal = origCropped.fitPixelBudget(metadata.maximumOutputPixels).also {
-                        if (it !== origCropped) origCropped.recycle()
-                    }
-                    try {
-                        saveExtraJpeg(origFinal, "PT_${FILE_STAMP.format(Date(metadata.capturedAtMillis))}_ORIG.jpg", metadata.capturedAtMillis)
-                    } finally {
-                        origFinal.recycle()
-                    }
-                }.onFailure { Log.w(LOG_TAG, "Keep-original save skipped", it) }
-            }
             val review = own(bitmap.scaledToFit(reviewMaximumWidth, reviewMaximumHeight))
             val thumbnail = ThumbnailUtils.extractThumbnail(
                 review,
@@ -186,6 +168,33 @@ internal class PhotoStore(private val context: Context) {
                     .putString(LAST_PHOTO_STYLE_NAME, saved.styleName)
                     .putString(LAST_PHOTO_STYLE_CODE, saved.styleCode)
                     .apply()
+                // Save the unprocessed original only after the primary photo and EXIF are safely published.
+                frame.originalArgb8888?.let { originalPixels ->
+                    runCatching {
+                        val origFrame = PhyToyCameraSession.CapturedFrame(
+                            width = frame.width,
+                            height = frame.height,
+                            rotationDegrees = frame.rotationDegrees,
+                            argb8888 = originalPixels,
+                        )
+                        val origOriented = origFrame.toOrientedBitmap()
+                        val origCropped = origOriented.centerCrop(metadata.outputAspect).also {
+                            if (it !== origOriented) origOriented.recycle()
+                        }
+                        val origFinal = origCropped.fitPixelBudget(metadata.maximumOutputPixels).also {
+                            if (it !== origCropped) origCropped.recycle()
+                        }
+                        try {
+                            saveExtraJpeg(
+                                origFinal,
+                                "PT_${FILE_STAMP.format(capturedAt)}_ORIG.jpg",
+                                metadata.capturedAtMillis,
+                            )
+                        } finally {
+                            origFinal.recycle()
+                        }
+                    }.onFailure { Log.w(LOG_TAG, "Keep-original save skipped", it) }
+                }
                 retainedReview = review
                 retainedThumbnail = thumbnail
                 return SaveResult(saved, thumbnail, review)
@@ -216,18 +225,42 @@ internal class PhotoStore(private val context: Context) {
                 put(MediaStore.Images.Media.IS_PENDING, 1)
             } else {
                 val directory = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), ALBUM_NAME)
-                if (!directory.exists()) directory.mkdirs()
+                check(directory.exists() || directory.mkdirs()) {
+                    "Unable to create the PhyToy album for original photo"
+                }
                 @Suppress("DEPRECATION")
                 put(MediaStore.Images.Media.DATA, File(directory, displayName).absolutePath)
             }
         }
-        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return
+        val uri = checkNotNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)) {
+            "MediaStore rejected the original photo"
+        }
         try {
-            resolver.openOutputStream(uri, "w")?.use { stream ->
-                bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, stream)
+            resolver.openOutputStream(uri, "w").use { stream ->
+                checkNotNull(stream) { "Unable to open the original photo output" }
+                check(bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, stream)) {
+                    "Original JPEG encoder failed"
+                }
+            }
+            val dateTime = EXIF_STAMP.format(Date(capturedAtMillis))
+            resolver.openFileDescriptor(uri, "rw")?.use { descriptor ->
+                ExifInterface(descriptor.fileDescriptor).apply {
+                    setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
+                    setAttribute(ExifInterface.TAG_DATETIME, dateTime)
+                    setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, dateTime)
+                    setAttribute(ExifInterface.TAG_SOFTWARE, BuildConfig.PHOTO_SOFTWARE_NAME)
+                    setAttribute(ExifInterface.TAG_IMAGE_WIDTH, bitmap.width.toString())
+                    setAttribute(ExifInterface.TAG_IMAGE_LENGTH, bitmap.height.toString())
+                    saveAttributes()
+                }
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+                check(resolver.update(
+                    uri,
+                    ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) },
+                    null,
+                    null,
+                ) == 1) { "Unable to publish the original photo" }
             }
         } catch (error: Throwable) {
             runCatching { resolver.delete(uri, null, null) }
@@ -314,7 +347,14 @@ internal class PhotoStore(private val context: Context) {
     }
 
     fun forgetLastPhoto() {
-        preferences.edit().clear().apply()
+        preferences.edit()
+            .remove(LAST_PHOTO_URI)
+            .remove(LAST_PHOTO_NAME)
+            .remove(LAST_PHOTO_WIDTH)
+            .remove(LAST_PHOTO_HEIGHT)
+            .remove(LAST_PHOTO_STYLE_NAME)
+            .remove(LAST_PHOTO_STYLE_CODE)
+            .apply()
     }
 
     /** A temporary read grant for this MediaStore item; no broad storage permission. */

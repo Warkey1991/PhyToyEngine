@@ -9,8 +9,6 @@ internal object StyleProducts {
         CameraStyle.HARINEZUMI_2PP_MONO,
         CameraStyle.AGFA_505,
         CameraStyle.PIENI_8,
-        CameraStyle.CCD_2003,
-        CameraStyle.CLASSIC_NC,
     )
     val productIds: Map<CameraStyle, String> = linkedMapOf(
         CameraStyle.DIGITAL_01 to "camera_digital_01",

@@ -58,7 +58,7 @@ internal object CameraArtworkCache {
         override fun sizeOf(key: Key, value: Bitmap) = value.allocationByteCount
     }
     private val worker = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "tovicam-ui-art").apply { isDaemon = true }
+        Thread(runnable, "phytoy-ui-art").apply { isDaemon = true }
     }
     private val main = Handler(Looper.getMainLooper())
     fun get(key: Key): Bitmap? = cache.get(key)

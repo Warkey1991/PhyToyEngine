@@ -12,7 +12,7 @@
     <string name="billing_cancelled">購入をキャンセルしました。このカメラは解除されていません。</string>
     <string name="billing_error">Google Play で処理を完了できませんでした。再試行してください。</string>
     <string name="billing_loading">Google Play に接続中…</string>
-    <string name="billing_not_configured">このビルドでは購入できません。プレビューと無料のカメラ 2 種類はご利用いただけます。</string>
+    <string name="billing_not_configured">このビルドでは購入できません。プレビューと無料のカメラ 4 種類はご利用いただけます。</string>
     <string name="billing_pending">お支払い待ちです。Google Play で決済が確認されると、このカメラが解除されます。</string>
     <string name="billing_preview_only">プレビューのみ・撮影には解除が必要</string>
     <string name="billing_processing">購入を確認中…</string>
@@ -20,7 +20,7 @@
     <string name="billing_restore_failed">購入を復元できませんでした。Google Play アカウントと接続を確認して再試行してください。</string>
     <string name="billing_restored">購入を復元しました：カメラ %1$d 種類を解除。</string>
     <string name="billing_success">%1$s を解除しました。撮影できます。</string>
-    <string name="billing_unavailable">Google Play からこのカメラを読み込めませんでした。接続を確認して再試行してください。無料のカメラ 2 種類は引き続き使えます。</string>
+    <string name="billing_unavailable">Google Play からこのカメラを読み込めませんでした。接続を確認して再試行してください。無料のカメラ 4 種類は引き続き使えます。</string>
     <string name="billing_unlock_to_shoot">撮影するにはこのカメラを解除してください</string>
     <string name="billing_verification_failed">購入を確認できませんでした。購入の復元をお試しください。解決しない場合は、アプリの提供元にお問い合わせください。</string>
     <string name="camera_adjust_done">完了</string>
@@ -194,17 +194,17 @@
     <string name="purchase_back">戻る</string>
     <string name="purchase_busy_action">購入を確認中…</string>
     <string name="purchase_buy">%1$s で解除</string>
-    <string name="purchase_buy_all">すべてのカメラを購入・%1$s</string>
+    <string name="purchase_buy_all">永久 PRO を解除・%1$s</string>
     <string name="purchase_buy_single">%1$s を解除・%2$s</string>
     <string name="purchase_buy_unavailable">現在購入できません</string>
-    <string name="purchase_details">このスタイルでの撮影機能を解除します。写真は端末に保存されます。無料のカメラ 2 種類も引き続き使えます。</string>
+    <string name="purchase_details">このスタイルでの撮影機能を解除します。写真は端末に保存されます。無料のカメラ 4 種類も引き続き使えます。</string>
     <string name="purchase_effect_heading">仕上がりを確認</string>
     <string name="purchase_one_time">一度のお支払い・サブスクリプションなし</string>
     <string name="purchase_owned">解除済み</string>
     <string name="purchase_payment_provider">お支払いは Google Play が処理します。お支払い画面に現地通貨と最終価格が表示されます。</string>
     <string name="purchase_pending_action">お支払い待ち</string>
     <string name="purchase_preview">ライブプレビューを試す</string>
-    <string name="purchase_preview_hint">プレビューは無料です。撮影と保存には、このカメラの解除が必要です。</string>
+    <string name="purchase_preview_hint">無料のライブプレビューと透かしなし試写をお試しいただけます。</string>
     <string name="purchase_price_loading">価格を読み込み中…</string>
     <string name="purchase_price_unavailable">価格を取得できません</string>
     <string name="purchase_restore">購入を復元</string>
@@ -347,4 +347,10 @@
     <plurals name="gallery_photo_count">
         <item quantity="other">%1$d 枚の写真・新しい順</item>
     </plurals>
+    <string name="toy_video_saved">8mm · %1$ds MP4</string>
+    <string name="toy_import">取込</string>
+    <string name="style_agfa_505_description">2009 パステルコンデジ · 柔らかな色調</string>
+    <string name="style_pieni_8_description">120万画素 8mm · 温かなミニトイ</string>
+    <string name="style_ccd_2003_description">Y2K デジカメ · クールなフラッシュ調</string>
+    <string name="style_classic_nc_description">クラシックネガ · 深みのある緑</string>
 </resources>

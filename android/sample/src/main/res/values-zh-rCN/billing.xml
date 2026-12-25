@@ -3,7 +3,7 @@
     <string name="purchase_title">相机风格</string>
     <string name="purchase_back">返回</string>
     <string name="purchase_one_time">一次购买 · 无订阅</string>
-    <string name="purchase_details">解锁这款相机的拍摄功能。照片只保存在本机，前两款免费相机仍可继续使用。</string>
+    <string name="purchase_details">解锁这款相机的拍摄功能。照片只保存在本机，四款免费相机仍可继续使用。</string>
     <string name="purchase_scope">每款相机单独购买。重新安装或更换设备后，可用同一 Google Play 账号恢复购买。</string>
     <string name="purchase_price_loading">正在获取价格…</string>
     <string name="purchase_price_unavailable">暂时无法获取价格</string>
@@ -14,7 +14,7 @@
     <string name="purchase_owned">相机已解锁</string>
     <string name="purchase_preview">试试实时预览</string>
     <string name="purchase_use_camera">使用这款相机</string>
-    <string name="purchase_preview_hint">可免费预览成像效果。解锁后即可拍摄和保存照片。</string>
+    <string name="purchase_preview_hint">支持免费实时预览与无水印试拍，一次买断永久解锁全部相机与暗房。</string>
     <string name="purchase_restore">恢复购买</string>
     <string name="purchase_retry">重新连接</string>
     <string name="purchase_payment_provider">由 Google Play 处理支付，付款界面会显示当地货币与最终价格。</string>
@@ -26,8 +26,8 @@
     <string name="settings_restore_purchases_hint">查找当前 Google Play 账号购买的相机。</string>
     <string name="settings_style_locked">%1$s · 未解锁</string>
     <string name="billing_loading">正在连接 Google Play…</string>
-    <string name="billing_not_configured">此版本暂未开放购买，你仍可试用预览和使用前两款免费相机。</string>
-    <string name="billing_unavailable">无法从 Google Play 获取这款相机，请检查网络后重试。前两款免费相机仍可使用。</string>
+    <string name="billing_not_configured">此版本暂未开放购买，你仍可试用预览和使用四款免费相机。</string>
+    <string name="billing_unavailable">无法从 Google Play 获取这款相机，请检查网络后重试。四款免费相机仍可使用。</string>
     <string name="billing_pending">付款正在处理中，Google Play 确认付款后会解锁相机。</string>
     <string name="billing_processing">正在确认购买…</string>
     <string name="billing_cancelled">已取消购买，这款相机尚未解锁。</string>
@@ -43,7 +43,7 @@
     <string name="purchase_single_title">仅解锁 %1$s</string>
     <string name="purchase_single_benefit">永久解锁这一款相机，其他相机需另行购买。</string>
     <string name="purchase_all_owned">已永久解锁全部相机</string>
-    <string name="purchase_buy_all">购买全相机包 · %1$s</string>
+    <string name="purchase_buy_all">永久解锁 PRO · %1$s</string>
     <string name="purchase_buy_single">解锁 %1$s · %2$s</string>
     <string name="purchase_selected_price">%1$s · %2$s</string>
     <string name="purchase_upgrade_no_credit">已购买的相机单品金额，不抵扣全相机永久包的完整价格。</string>

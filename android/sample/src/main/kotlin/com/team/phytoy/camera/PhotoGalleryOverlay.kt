@@ -48,10 +48,15 @@ internal class PhotoGalleryOverlay(
     context: Context,
     private val library: PhotoLibrary,
     private val photoStore: PhotoStore,
+    private val videoLibrary: VideoLibrary = VideoLibrary(context),
 ) : FrameLayout(context) {
     // Virtualize complete photo rows so a date heading spans all columns.
     private val grid = ListView(context)
     private val galleryHeader = LinearLayout(context)
+    private val mediaTabRow = LinearLayout(context)
+    private val photosTab = TextView(context)
+    private val videosTab = TextView(context)
+    private var showingVideos = false
     private val heading = TextView(context)
     private val select = TextView(context)
     private val selectionCount = TextView(context)
@@ -84,9 +89,11 @@ internal class PhotoGalleryOverlay(
     private val failedThumbnails = mutableSetOf<String>()
     private val backgroundAccessibility = linkedMapOf<View, Int>()
     private var entries: List<PhotoLibrary.Entry> = emptyList()
+    private var videoEntries: List<VideoLibrary.Entry> = emptyList()
     private sealed class GalleryRow {
         data class Heading(val day: Long) : GalleryRow()
         data class Photos(val entries: List<PhotoLibrary.Entry>) : GalleryRow()
+        data class Videos(val entries: List<VideoLibrary.Entry>) : GalleryRow()
     }
     private var rows: List<GalleryRow> = emptyList()
     private var columns = 3
@@ -96,11 +103,38 @@ internal class PhotoGalleryOverlay(
     private var previousInputFocus: View? = null
     private var previousAccessibilityFocus: View? = null
     private var photoSelectedListener: ((PhotoStore.SavedPhoto) -> Unit)? = null
+    private var videoSelectedListener: ((VideoLibrary.Entry) -> Unit)? = null
+    private var videoShareListener: ((VideoLibrary.Entry) -> Unit)? = null
+    private var videoDeleteListener: ((VideoLibrary.Entry) -> Unit)? = null
     private var backListener: (() -> Unit)? = null
     private var settingsListener: (() -> Unit)? = null
     private var visibilityListener: ((Boolean) -> Unit)? = null
     private val adapter = GalleryAdapter()
     private val hideNotice = Runnable { notice.visibility = GONE }
+    private val videoSheetScrim = FrameLayout(context)
+    private val videoSheetTitle = TextView(context)
+    private val videoSheetActions = LinearLayout(context)
+    private val videoSheetScroll = ScrollView(context)
+    private val videoSheetCard = object : LinearLayout(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val mode = MeasureSpec.getMode(heightMeasureSpec)
+            val available = MeasureSpec.getSize(heightMeasureSpec)
+            if (mode != MeasureSpec.UNSPECIFIED && available > 0) {
+                val maxHeight = (available - dp(60)).coerceAtLeast(dp(140))
+                val childWidth = (MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight).coerceAtLeast(0)
+                val childWidthSpec = MeasureSpec.makeMeasureSpec(childWidth, MeasureSpec.EXACTLY)
+                val unbounded = MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST)
+                videoSheetTitle.measure(childWidthSpec, unbounded)
+                val fixedHeight = paddingTop + paddingBottom + videoSheetTitle.measuredHeight
+                val scrollBudget = (maxHeight - fixedHeight).coerceAtLeast(dp(48))
+                videoSheetScroll.measure(childWidthSpec, MeasureSpec.makeMeasureSpec(scrollBudget, MeasureSpec.AT_MOST))
+                val totalHeight = (fixedHeight + videoSheetScroll.measuredHeight).coerceAtMost(maxHeight)
+                setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), totalHeight)
+            } else {
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            }
+        }
+    }
 
     init {
         id = R.id.gallery_page
@@ -116,6 +150,10 @@ internal class PhotoGalleryOverlay(
         addView(page, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addHeader()
         page.addView(galleryHeader, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        addMediaTabs()
+        page.addView(mediaTabRow, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+            marginStart = dp(16); marginEnd = dp(16); bottomMargin = dp(8)
+        })
         page.addView(content, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         grid.apply {
             divider = null
@@ -132,14 +170,19 @@ internal class PhotoGalleryOverlay(
                 override fun onScroll(view: AbsListView, first: Int, count: Int, total: Int) {
                     val visibleStart = first.coerceIn(0, rows.size)
                     val visibleEnd = (visibleStart + count + 2).coerceAtMost(rows.size)
-                    val visibleEntries = rows.subList(visibleStart, visibleEnd)
-                        .filterIsInstance<GalleryRow.Photos>().flatMap { it.entries }
-                    val visible = visibleEntries.map { it.photo.uri.toString() }.toSet()
+                    val visibleRows = rows.subList(visibleStart, visibleEnd)
+                    val visiblePhotos = visibleRows.filterIsInstance<GalleryRow.Photos>().flatMap { it.entries }
+                    val visibleVideos = visibleRows.filterIsInstance<GalleryRow.Videos>().flatMap { it.entries }
+                    val visible = visiblePhotos.map { it.photo.uri.toString() }.toSet() +
+                        visibleVideos.map { it.uri.toString() }.toSet()
                     val obsolete = pending.values.filter { it.key !in visible }
                     obsolete.forEach { pending.remove(it.key); it.future?.cancel(false) }
                     executor.purge()
-                    visibleEntries.forEach { entry ->
+                    visiblePhotos.forEach { entry ->
                         if (cache.get(entry.photo.uri.toString()) == null) requestThumbnail(entry.photo)
+                    }
+                    visibleVideos.forEach { entry ->
+                        if (cache.get(entry.uri.toString()) == null) requestVideoThumbnail(entry)
                     }
                 }
             })
@@ -162,6 +205,7 @@ internal class PhotoGalleryOverlay(
         addView(notice, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
             leftMargin = dp(24); rightMargin = dp(24); bottomMargin = dp(96)
         })
+        setupVideoSheet()
         setOnApplyWindowInsetsListener { view, insets ->
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 val system = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
@@ -176,6 +220,9 @@ internal class PhotoGalleryOverlay(
     }
 
     fun setOnPhotoSelectedListener(listener: (PhotoStore.SavedPhoto) -> Unit) { photoSelectedListener = listener }
+    fun setOnVideoSelectedListener(listener: (VideoLibrary.Entry) -> Unit) { videoSelectedListener = listener }
+    fun setOnVideoShareListener(listener: (VideoLibrary.Entry) -> Unit) { videoShareListener = listener }
+    fun setOnVideoDeleteListener(listener: (VideoLibrary.Entry) -> Unit) { videoDeleteListener = listener }
     fun setOnBackListener(listener: () -> Unit) { backListener = listener }
     fun setOnSettingsListener(listener: () -> Unit) { settingsListener = listener }
     fun setOnGalleryVisibilityChangedListener(listener: (Boolean) -> Unit) { visibilityListener = listener }
@@ -192,9 +239,21 @@ internal class PhotoGalleryOverlay(
         failedThumbnails.remove(key)
         entries = entries.filterNot { it.photo.uri == uri }
         selectedUris.remove(uri)
+        updateMediaTabs()
         rebuildRows()
         updateSelection()
         if (entries.isEmpty()) showState(R.string.gallery_empty, loading = false)
+    }
+
+    fun removeVideo(uri: Uri) {
+        cancelPending()
+        val key = uri.toString()
+        cache.remove(key)
+        failedThumbnails.remove(key)
+        videoEntries = videoEntries.filterNot { it.uri == uri }
+        updateMediaTabs()
+        rebuildRows()
+        applyEmptyOrGridState()
     }
 
     fun show() {
@@ -229,27 +288,27 @@ internal class PhotoGalleryOverlay(
         failedThumbnails.clear()
         // Retain bounded thumbnails and the visible grid while rescanning the album.
         // Returning to the list should not flash a blank loading screen every time.
-        if (entries.isEmpty()) showState(R.string.gallery_loading, loading = true)
+        if ((if (showingVideos) videoEntries.isEmpty() else entries.isEmpty())) showState(R.string.gallery_loading, loading = true)
         listing = executor.submit {
             val result = runCatching {
                 val found = library.entries()
-                if (library.prune() > 0) library.entries() else found
+                val photos = if (library.prune() > 0) library.entries() else found
+                val videos = videoLibrary.entries()
+                photos to videos
             }
             mainHandler.post {
                 if (released || !isShowing() || token != generation) return@post
                 listing = null
-                result.onSuccess { photos ->
+                result.onSuccess { (photos, videos) ->
                     entries = photos
+                    videoEntries = videos
                     selectedUris.retainAll(photos.map { it.photo.uri }.toSet())
+                    updateMediaTabs()
                     rebuildRows()
                     updateSelection()
-                    if (photos.isEmpty()) showState(R.string.gallery_empty, loading = false)
-                    else {
-                        stateContainer.visibility = GONE
-                        grid.visibility = VISIBLE
-                    }
+                    applyEmptyOrGridState()
                 }.onFailure {
-                    if (entries.isEmpty()) showState(R.string.gallery_load_failed, loading = false, canRetry = true)
+                    if (entries.isEmpty() && videoEntries.isEmpty()) showState(R.string.gallery_load_failed, loading = false, canRetry = true)
                     else showMessage(context.getString(R.string.gallery_load_failed))
                 }
             }
@@ -264,6 +323,10 @@ internal class PhotoGalleryOverlay(
     }
 
     fun dismiss(): Boolean {
+        if (videoSheetScrim.visibility == VISIBLE) {
+            dismissVideoSheet()
+            return true
+        }
         if (!isShowing()) return false
         visibility = GONE
         cancelPending()
@@ -332,17 +395,248 @@ internal class PhotoGalleryOverlay(
         }
     }
 
+    private fun requestVideoThumbnail(video: VideoLibrary.Entry) {
+        val key = video.uri.toString()
+        if (released || !isShowing() || key in pending || key in failedThumbnails) return
+        val job = ThumbnailJob(key, generation)
+        pending[key] = job
+        try {
+            job.future = executor.submit {
+                val bitmap = videoLibrary.loadThumbnail(video.uri)
+                mainHandler.post {
+                    if (released || job.generation != generation || pending[key] !== job) {
+                        bitmap?.recycle()
+                        return@post
+                    }
+                    pending.remove(key)
+                    if (bitmap != null) cache.put(key, bitmap) else failedThumbnails.add(key)
+                    adapter.notifyDataSetChanged()
+                }
+            }
+        } catch (_: RejectedExecutionException) {
+            pending.remove(key)
+        }
+    }
+
+    private fun applyEmptyOrGridState() {
+        if (showingVideos) {
+            if (videoEntries.isEmpty()) {
+                grid.visibility = GONE
+                stateContainer.visibility = VISIBLE
+                spinner.visibility = GONE
+                retry.visibility = VISIBLE
+                retry.setText(R.string.gallery_first_photo)
+                retry.setOnClickListener { dismiss(); backListener?.invoke() }
+                stateText.text = ToviStrings.galleryVideosEmpty()
+                updateSelection()
+            } else {
+                stateContainer.visibility = GONE
+                grid.visibility = VISIBLE
+            }
+        } else {
+            if (entries.isEmpty()) showState(R.string.gallery_empty, loading = false)
+            else {
+                stateContainer.visibility = GONE
+                grid.visibility = VISIBLE
+            }
+        }
+    }
+
+    private fun addMediaTabs() {
+        mediaTabRow.apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            background = rounded(0xFF141519.toInt(), dp(12).toFloat()).apply { setStroke(1, ToviTheme.BORDER) }
+        }
+        fun styleTab(view: TextView, isVideo: Boolean) {
+            view.apply {
+                textSize = 12.5f
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+                minimumHeight = dp(48)
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+                isClickable = true
+                isFocusable = true
+                accessibilityDelegate = object : View.AccessibilityDelegate() {
+                    override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                        super.onInitializeAccessibilityNodeInfo(host, info)
+                        info.className = Button::class.java.name
+                        info.isSelected = host.isSelected
+                        if (Build.VERSION.SDK_INT >= 30) {
+                            info.stateDescription = ToviStrings.pick(
+                                if (host.isSelected) "已选中" else "未选中",
+                                if (host.isSelected) "선택됨" else "선택 안 됨",
+                                if (host.isSelected) "選択中" else "未選択",
+                                if (host.isSelected) "Selected" else "Not selected",
+                            )
+                        }
+                    }
+                }
+                setOnClickListener {
+                    if (showingVideos == isVideo) return@setOnClickListener
+                    showingVideos = isVideo
+                    if (showingVideos && selecting) {
+                        selecting = false
+                        selectedUris.clear()
+                    }
+                    updateMediaTabs()
+                    rebuildRows()
+                    updateSelection()
+                    applyEmptyOrGridState()
+                }
+            }
+        }
+        styleTab(photosTab, false)
+        styleTab(videosTab, true)
+        mediaTabRow.addView(photosTab, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        mediaTabRow.addView(videosTab, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
+        updateMediaTabs()
+    }
+
+    private fun updateMediaTabs() {
+        val photoCount = if (entries.isNotEmpty()) " (${entries.size})" else ""
+        val videoCount = if (videoEntries.isNotEmpty()) " (${videoEntries.size})" else ""
+        photosTab.text = ToviStrings.galleryPhotosTab() + photoCount
+        videosTab.text = ToviStrings.galleryVideosTab() + videoCount
+        photosTab.isSelected = !showingVideos
+        videosTab.isSelected = showingVideos
+        photosTab.typeface = Typeface.create("sans-serif-medium", if (!showingVideos) Typeface.BOLD else Typeface.NORMAL)
+        videosTab.typeface = Typeface.create("sans-serif-medium", if (showingVideos) Typeface.BOLD else Typeface.NORMAL)
+        photosTab.setTextColor(if (!showingVideos) Color.BLACK else ToviTheme.MUTED)
+        videosTab.setTextColor(if (showingVideos) Color.BLACK else ToviTheme.MUTED)
+        photosTab.background = if (!showingVideos) rounded(ToviTheme.PRIMARY, dp(9).toFloat()) else null
+        videosTab.background = if (showingVideos) rounded(ToviTheme.PRIMARY, dp(9).toFloat()) else null
+    }
+
+    private fun setupVideoSheet() {
+        videoSheetScrim.apply {
+            visibility = GONE
+            setBackgroundColor(0xB8000000.toInt())
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { dismissVideoSheet() }
+        }
+        videoSheetCard.apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(14))
+            background = rounded(0xFF15161B.toInt(), dp(20).toFloat()).apply { setStroke(1, 0x44FFC629) }
+            isClickable = true
+        }
+        videoSheetTitle.apply {
+            textSize = 15f
+            setTextColor(ToviTheme.PRIMARY)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setPadding(dp(6), 0, dp(6), dp(10))
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        videoSheetCard.addView(videoSheetTitle, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        videoSheetActions.orientation = LinearLayout.VERTICAL
+        videoSheetScroll.apply {
+            isVerticalScrollBarEnabled = false
+            addView(videoSheetActions, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        }
+        videoSheetCard.addView(videoSheetScroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        videoSheetScrim.addView(videoSheetCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
+            setMargins(dp(12), dp(24), dp(12), dp(12))
+        })
+        addView(videoSheetScrim, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    }
+
+    private fun showVideoActions(entry: VideoLibrary.Entry) {
+        videoSheetTitle.text = entry.displayName.ifBlank { ToviStrings.galleryVideosTab() }
+        videoSheetActions.removeAllViews()
+        fun addAction(label: String, color: Int, onClick: () -> Unit) {
+            videoSheetActions.addView(TextView(context).apply {
+                text = label
+                textSize = 14f
+                setTextColor(color)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = dp(48)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = RippleDrawable(ColorStateList.valueOf(0x28FFFFFF), null, rounded(Color.WHITE, dp(12).toFloat()))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { onClick() }
+            }, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        }
+        addAction(ToviStrings.playShort(), ToviTheme.PRIMARY) {
+            dismissVideoSheet()
+            videoSelectedListener?.invoke(entry)
+        }
+        addAction(ToviStrings.shareShort(), ToviTheme.TEXT) {
+            dismissVideoSheet()
+            videoShareListener?.invoke(entry)
+        }
+        addAction(context.getString(R.string.photo_delete), 0xFFFF6B63.toInt()) {
+            showDeleteVideoConfirmation(entry)
+        }
+        addAction(ToviStrings.cancelLabel(), ToviTheme.MUTED) { dismissVideoSheet() }
+        videoSheetScroll.scrollTo(0, 0)
+        videoSheetScrim.visibility = VISIBLE
+        videoSheetScrim.alpha = 0f
+        videoSheetScrim.animate().alpha(1f).setDuration(140L).start()
+    }
+
+    private fun showDeleteVideoConfirmation(entry: VideoLibrary.Entry) {
+        videoSheetTitle.text = context.getString(R.string.photo_delete_title)
+        videoSheetActions.removeAllViews()
+        videoSheetActions.addView(TextView(context).apply {
+            text = ToviStrings.pick(
+                "确认从本地相册永久删除这段 8mm 视频？",
+                "이 8mm 영상을 기기에서 영구 삭제할까요?",
+                "この 8mm 動画を端末から完全に削除しますか？",
+                "Delete this 8mm video permanently from device storage?",
+            )
+            textSize = 13f
+            setTextColor(ToviTheme.TEXT)
+            setPadding(dp(12), dp(4), dp(12), dp(12))
+        })
+        videoSheetActions.addView(TextView(context).apply {
+            text = context.getString(R.string.photo_delete_confirm)
+            textSize = 14f
+            setTextColor(0xFFFF6B63.toInt())
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            minimumHeight = dp(48)
+            background = RippleDrawable(ColorStateList.valueOf(0x28FF6B63), rounded(0x22FF6B63, dp(12).toFloat()), rounded(Color.WHITE, dp(12).toFloat()))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                dismissVideoSheet()
+                videoDeleteListener?.invoke(entry)
+            }
+        }, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        videoSheetActions.addView(TextView(context).apply {
+            text = ToviStrings.cancelLabel()
+            textSize = 14f
+            setTextColor(ToviTheme.MUTED)
+            gravity = Gravity.CENTER
+            minimumHeight = dp(48)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { dismissVideoSheet() }
+        }, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
+        videoSheetScroll.scrollTo(0, 0)
+    }
+
+    private fun dismissVideoSheet() {
+        videoSheetScrim.visibility = GONE
+    }
+
     private inner class GalleryAdapter : BaseAdapter() {
         override fun getCount(): Int = rows.size
         override fun getItem(position: Int): GalleryRow = rows[position]
         override fun getItemId(position: Int): Long = when (val row = rows[position]) {
             is GalleryRow.Heading -> row.day
             is GalleryRow.Photos -> row.entries.first().photo.uri.toString().hashCode().toLong()
+            is GalleryRow.Videos -> row.entries.first().uri.toString().hashCode().toLong()
         }
         override fun getViewTypeCount(): Int = 2
         override fun getItemViewType(position: Int): Int = if (rows[position] is GalleryRow.Heading) 0 else 1
         override fun areAllItemsEnabled(): Boolean = false
-        override fun isEnabled(position: Int): Boolean = rows[position] is GalleryRow.Photos
+        override fun isEnabled(position: Int): Boolean = rows[position] !is GalleryRow.Heading
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
             val row = getItem(position)
             if (row is GalleryRow.Heading) {
@@ -357,7 +651,6 @@ internal class PhotoGalleryOverlay(
                 }).apply { text = if (row.day > 0) DateFormat.getDateInstance(DateFormat.LONG).format(Date(row.day)).uppercase(Locale.getDefault())
                     else context.getString(R.string.gallery_saved_photos) }
             }
-            val photoRow = row as GalleryRow.Photos
             val container = convertView as? LinearLayout ?: LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -370,14 +663,42 @@ internal class PhotoGalleryOverlay(
                     })
                 }
             }
-            repeat(columns) { index ->
-                val cell = container.getChildAt(index) as PhotoCell
-                val entry = photoRow.entries.getOrNull(index)
-                cell.visibility = if (entry == null) INVISIBLE else VISIBLE
-                if (entry != null) bindCell(cell, entry)
-                else { cell.image.setImageDrawable(null); cell.setOnClickListener(null) }
+            when (row) {
+                is GalleryRow.Photos -> repeat(columns) { index ->
+                    val cell = container.getChildAt(index) as PhotoCell
+                    val entry = row.entries.getOrNull(index)
+                    cell.visibility = if (entry == null) INVISIBLE else VISIBLE
+                    if (entry != null) bindCell(cell, entry)
+                    else { cell.image.setImageDrawable(null); cell.setOnClickListener(null); cell.setOnLongClickListener(null) }
+                }
+                is GalleryRow.Videos -> repeat(columns) { index ->
+                    val cell = container.getChildAt(index) as PhotoCell
+                    val entry = row.entries.getOrNull(index)
+                    cell.visibility = if (entry == null) INVISIBLE else VISIBLE
+                    if (entry != null) bindVideoCell(cell, entry)
+                    else { cell.image.setImageDrawable(null); cell.setOnClickListener(null); cell.setOnLongClickListener(null) }
+                }
+                is GalleryRow.Heading -> Unit
             }
             return container
+        }
+        private fun bindVideoCell(cell: PhotoCell, entry: VideoLibrary.Entry) {
+            val key = entry.uri.toString()
+            val bitmap = cache.get(key)
+            cell.image.setImageBitmap(bitmap)
+            if (bitmap == null) cell.image.setImageResource(R.drawable.ic_gallery_placeholder)
+            val dur = String.format(Locale.US, "▶ %d:%02d", entry.durationSeconds / 60, entry.durationSeconds % 60)
+            val failed = key in failedThumbnails
+            cell.label.text = if (failed) context.getString(R.string.gallery_thumbnail_failed) else "8mm · $dur"
+            cell.label.setTextColor(if (failed) ToviTheme.MUTED else ToviTheme.PRIMARY)
+            cell.label.compoundDrawables[0]?.setTint(if (failed) ToviTheme.MUTED else ToviTheme.PRIMARY)
+            cell.contentDescription = ToviStrings.videoCellDescription(dur)
+            cell.isSelected = false
+            cell.selectionMark.visibility = GONE
+            cell.foreground = RippleDrawable(ColorStateList.valueOf(0x35FFFFFF), null, rounded(Color.WHITE, dp(14).toFloat()))
+            cell.setOnClickListener { videoSelectedListener?.invoke(entry) }
+            cell.setOnLongClickListener { showVideoActions(entry); true }
+            if (bitmap == null && !failed) requestVideoThumbnail(entry)
         }
         private fun bindCell(cell: PhotoCell, entry: PhotoLibrary.Entry) {
             val photo = entry.photo
@@ -552,6 +873,21 @@ internal class PhotoGalleryOverlay(
     }
 
     private fun rebuildRows() {
+        val localDay = Calendar.getInstance()
+        if (showingVideos) {
+            val grouped = videoEntries.groupBy { entry ->
+                if (entry.capturedAtMillis <= 0) 0L else localDay.apply {
+                    timeInMillis = entry.capturedAtMillis
+                    set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+                }.timeInMillis
+            }
+            rows = grouped.flatMap { (day, dayEntries) ->
+                listOf<GalleryRow>(GalleryRow.Heading(day)) + dayEntries.chunked(columns).map { GalleryRow.Videos(it) }
+            }
+            adapter.notifyDataSetChanged()
+            return
+        }
         val oldRow = rows.getOrNull(grid.firstVisiblePosition)
         // If deletion removed the first cell, retain another surviving cell
         // from that visible row instead of losing the row's scroll anchor.
@@ -559,7 +895,6 @@ internal class PhotoGalleryOverlay(
             ?.firstOrNull { candidate -> entries.any { it.photo.uri == candidate } }
         val anchorDay = (oldRow as? GalleryRow.Heading)?.day
         val anchorOffset = grid.getChildAt(0)?.top ?: 0
-        val localDay = Calendar.getInstance()
         val grouped = entries.groupBy { entry ->
             if (entry.capturedAtMillis <= 0) 0L else localDay.apply {
                 timeInMillis = entry.capturedAtMillis
@@ -575,6 +910,7 @@ internal class PhotoGalleryOverlay(
             when (row) {
                 is GalleryRow.Heading -> anchorDay != null && row.day == anchorDay
                 is GalleryRow.Photos -> anchorUri != null && row.entries.any { it.photo.uri == anchorUri }
+                is GalleryRow.Videos -> false
             }
         }
         if (anchor >= 0) grid.setSelectionFromTop(anchor, anchorOffset)
@@ -657,8 +993,9 @@ internal class PhotoGalleryOverlay(
     }
 
     private fun updateSelection() {
+        select.visibility = if (showingVideos) INVISIBLE else VISIBLE
         select.setText(if (selecting) R.string.design_gallery_done else R.string.design_gallery_select)
-        select.isEnabled = selecting || entries.isNotEmpty()
+        select.isEnabled = !showingVideos && (selecting || entries.isNotEmpty())
         select.alpha = if (select.isEnabled) 1f else 0.4f
         if (::navigation.isInitialized) navigation.visibility = if (selecting) GONE else VISIBLE
         selectionBar.visibility = if (selecting) VISIBLE else GONE

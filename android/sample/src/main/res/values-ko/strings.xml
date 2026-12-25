@@ -12,7 +12,7 @@
     <string name="billing_cancelled">구매가 취소되었습니다. 이 카메라의 잠금은 해제되지 않았습니다.</string>
     <string name="billing_error">Google Play에서 요청을 완료하지 못했습니다. 다시 시도해 주세요.</string>
     <string name="billing_loading">Google Play에 연결 중…</string>
-    <string name="billing_not_configured">이 빌드에서는 구매할 수 없습니다. 미리보기와 무료 카메라 두 가지는 계속 사용할 수 있습니다.</string>
+    <string name="billing_not_configured">이 빌드에서는 구매할 수 없습니다. 미리보기와 무료 카메라 4종은 계속 사용할 수 있습니다.</string>
     <string name="billing_pending">결제 대기 중입니다. Google Play에서 결제를 확인하면 이 카메라의 잠금이 해제됩니다.</string>
     <string name="billing_preview_only">미리보기 전용 · 촬영하려면 잠금 해제</string>
     <string name="billing_processing">구매 확인 중…</string>
@@ -20,7 +20,7 @@
     <string name="billing_restore_failed">구매를 복원하지 못했습니다. Google Play 계정과 연결을 확인한 후 다시 시도해 주세요.</string>
     <string name="billing_restored">구매가 복원되었습니다. 카메라 %1$d개의 잠금이 해제되었습니다.</string>
     <string name="billing_success">%1$s 잠금이 해제되었습니다. 촬영할 수 있습니다.</string>
-    <string name="billing_unavailable">Google Play에서 이 카메라를 불러오지 못했습니다. 연결을 확인하고 다시 시도해 주세요. 무료 카메라 두 가지는 계속 사용할 수 있습니다.</string>
+    <string name="billing_unavailable">Google Play에서 이 카메라를 불러오지 못했습니다. 연결을 확인하고 다시 시도해 주세요. 무료 카메라 네 가지는 계속 사용할 수 있습니다.</string>
     <string name="billing_unlock_to_shoot">사진을 촬영하려면 이 카메라의 잠금을 해제하세요</string>
     <string name="billing_verification_failed">구매를 확인하지 못했습니다. 구매 복원을 시도해 주세요. 문제가 계속되면 앱 게시자에게 문의해 주세요.</string>
     <string name="camera_adjust_done">완료</string>
@@ -194,17 +194,17 @@
     <string name="purchase_back">뒤로</string>
     <string name="purchase_busy_action">구매 확인 중…</string>
     <string name="purchase_buy">%1$s에 잠금 해제</string>
-    <string name="purchase_buy_all">모든 카메라 구매 · %1$s</string>
+    <string name="purchase_buy_all">평생 PRO 잠금 해제 · %1$s</string>
     <string name="purchase_buy_single">%1$s 잠금 해제 · %2$s</string>
     <string name="purchase_buy_unavailable">구매할 수 없음</string>
-    <string name="purchase_details">이 스타일로 사진을 촬영할 수 있도록 잠금을 해제합니다. 사진은 기기에 저장되며 무료 카메라 두 가지도 계속 사용할 수 있습니다.</string>
+    <string name="purchase_details">이 스타일로 사진을 촬영할 수 있도록 잠금을 해제합니다. 사진은 기기에 저장되며 무료 카메라 4종도 계속 사용할 수 있습니다.</string>
     <string name="purchase_effect_heading">사진 효과 보기</string>
     <string name="purchase_one_time">일회성 구매 · 구독 없음</string>
     <string name="purchase_owned">카메라 잠금 해제됨</string>
     <string name="purchase_payment_provider">결제는 Google Play에서 처리하며 결제 화면에 현지 통화와 최종 가격이 표시됩니다.</string>
     <string name="purchase_pending_action">결제 대기 중</string>
     <string name="purchase_preview">실시간 미리보기 체험</string>
-    <string name="purchase_preview_hint">미리보기는 무료입니다. 사진을 촬영하고 저장하려면 이 카메라를 구매하세요.</string>
+    <string name="purchase_preview_hint">무료 실시간 미리보기 및 워터마크 없는 체험 촬영 후 평생 잠금 해제할 수 있습니다.</string>
     <string name="purchase_price_loading">가격 불러오는 중…</string>
     <string name="purchase_price_unavailable">가격을 불러올 수 없음</string>
     <string name="purchase_restore">구매 복원</string>
@@ -347,4 +347,10 @@
     <plurals name="gallery_photo_count">
         <item quantity="other">사진 %1$d장 · 최신순</item>
     </plurals>
+    <string name="toy_video_saved">8mm · %1$ds MP4</string>
+    <string name="toy_import">가져오기</string>
+    <string name="style_agfa_505_description">2009 파스텔 컴팩트 · 부드러운 톤</string>
+    <string name="style_pieni_8_description">120만 화소 8mm · 따뜻한 미니 토이</string>
+    <string name="style_ccd_2003_description">Y2K 디카 · 시원한 플래시 톤</string>
+    <string name="style_classic_nc_description">클래식 네거티브 · 깊은 녹색 필름 톤</string>
 </resources>

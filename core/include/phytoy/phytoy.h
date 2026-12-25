@@ -155,6 +155,12 @@ PTE_API pte_status_t pte_engine_create(
 
 PTE_API void pte_engine_destroy(pte_engine_t* engine);
 
+/* Hot-swaps the active toy camera profile on an existing engine without recreating
+   its Vulkan device/swapchain or Camera2 surfaces. Safe to call between frames. */
+PTE_API pte_status_t pte_engine_set_toy_profile(
+    pte_engine_t* engine,
+    const char* toy_profile_package_path);
+
 PTE_API uint32_t pte_backend_is_available(pte_backend_t backend);
 
 /* Backend selection is sticky for subsequent renders. CPU is the default. */

@@ -45,7 +45,10 @@ internal class RetroVideoRecorder(private val context: Context) {
         frameMode: RetroFrameMode = RetroFrameMode.NONE,
         lightLeakEnabled: Boolean = false,
         styleCode: String = "8MM",
-        styleName: String = "TOVI 8MM",
+        styleName: String = "8MM FILM",
+        brandName: String = RetroFinishingRenderer.resolveBrandWordmark(BuildConfig.PHOTO_SOFTWARE_NAME),
+        isoLabel: String = "ISO 200",
+        beforeRecord: (() -> Boolean)? = null,
         onTickSeconds: (Int) -> Unit,
         onFinished: (Result<SavedVideo>) -> Unit,
     ) {
@@ -54,9 +57,12 @@ internal class RetroVideoRecorder(private val context: Context) {
         val height = if (portrait) 640 else 480
         worker = Thread({
             val result = runCatching {
+                if (beforeRecord != null) {
+                    check(beforeRecord()) { "Camera profile is still switching" }
+                }
                 recordLoop(
                     engineProvider, width, height, digitalZoom,
-                    dateStampMode, frameMode, lightLeakEnabled, styleCode, styleName, onTickSeconds,
+                    dateStampMode, frameMode, lightLeakEnabled, styleCode, styleName, brandName, isoLabel, onTickSeconds,
                 )
             }
             running.set(false)
@@ -78,12 +84,15 @@ internal class RetroVideoRecorder(private val context: Context) {
         lightLeakEnabled: Boolean,
         styleCode: String,
         styleName: String,
+        brandName: String,
+        isoLabel: String,
         onTickSeconds: (Int) -> Unit,
     ): SavedVideo {
-        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val uniqueId = "${SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())}_${java.lang.Long.toHexString(System.nanoTime()).takeLast(4)}"
         val seed = System.currentTimeMillis()
         val dateStampText = DateStampRenderer.formatStamp(dateStampMode, seed)
-        val displayName = "PT_8MM_$stamp.mp4"
+        val displayName = "PT_8MM_$uniqueId.mp4"
+        cleanupStaleCacheFiles()
         val tempFile = File(context.cacheDir, displayName)
         var codec: MediaCodec? = null
         var inputSurface: Surface? = null
@@ -145,6 +154,8 @@ internal class RetroVideoRecorder(private val context: Context) {
                             styleName = styleName,
                             seed = seed,
                             frameIndex = frameCount,
+                            brandName = brandName,
+                            isoLabel = isoLabel,
                         )
                     } finally {
                         inputSurface.unlockCanvasAndPost(canvas)
@@ -176,6 +187,7 @@ internal class RetroVideoRecorder(private val context: Context) {
             inputSurface.release()
             inputSurface = null
 
+            check(muxerStarted && tempFile.length() > 0L) { "Recorded MP4 file is empty" }
             val uri = publishVideo(tempFile, displayName)
             val duration = ((SystemClock.elapsedRealtime() - startedAt) / 1_000L).toInt().coerceAtLeast(1)
             Log.i(LOG_TAG, "Saved 8mm retro video $displayName frames=$frameCount duration=${duration}s uri=$uri")
@@ -201,7 +213,13 @@ internal class RetroVideoRecorder(private val context: Context) {
         var currentTrack = trackIndex
         var started = muxerStarted
         val timeoutUs = if (endOfStream) 10_000L else 0L
+        val deadlineMs = SystemClock.elapsedRealtime() + EOS_DRAIN_TIMEOUT_MS
+        var iterations = 0
         while (true) {
+            if (endOfStream && (iterations >= MAX_EOS_DRAIN_ITERATIONS || SystemClock.elapsedRealtime() > deadlineMs)) {
+                throw IllegalStateException("8mm video encoder timed out draining end-of-stream")
+            }
+            iterations += 1
             val index = codec.dequeueOutputBuffer(bufferInfo, timeoutUs)
             when {
                 index == MediaCodec.INFO_TRY_AGAIN_LATER -> if (!endOfStream) break
@@ -254,7 +272,12 @@ internal class RetroVideoRecorder(private val context: Context) {
                 source.inputStream().use { input -> input.copyTo(out) }
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                resolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
+                check(resolver.update(
+                    uri,
+                    ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) },
+                    null,
+                    null,
+                ) == 1) { "Unable to publish recorded 8mm video" }
             }
             return uri
         } catch (error: Throwable) {
@@ -287,11 +310,25 @@ internal class RetroVideoRecorder(private val context: Context) {
         }
     }
 
+    private fun cleanupStaleCacheFiles() {
+        val cutoff = System.currentTimeMillis() - STALE_CACHE_TTL_MS
+        runCatching {
+            context.cacheDir.listFiles()?.forEach { file ->
+                if (file.isFile && file.name.startsWith("PT_8MM_") && file.lastModified() < cutoff) {
+                    file.delete()
+                }
+            }
+        }
+    }
+
     companion object {
         private const val LOG_TAG = "PhyToy8mmVideo"
         private const val ALBUM_NAME = "PhyToy"
         private const val TARGET_FPS = 12
         private const val BITRATE_BPS = 1_500_000
         private const val MAX_DURATION_SECONDS = 60
+        private const val EOS_DRAIN_TIMEOUT_MS = 3_000L
+        private const val MAX_EOS_DRAIN_ITERATIONS = 300
+        private const val STALE_CACHE_TTL_MS = 60L * 60L * 1_000L
     }
 }

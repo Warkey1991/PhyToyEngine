@@ -12,7 +12,7 @@
     <string name="billing_cancelled">खरीदारी रद्द हुई। यह कैमरा अनलॉक नहीं हुआ।</string>
     <string name="billing_error">Google Play अनुरोध पूरा नहीं कर सका। फिर कोशिश करें।</string>
     <string name="billing_loading">Google Play से कनेक्ट हो रहा है…</string>
-    <string name="billing_not_configured">इस बिल्ड में खरीदारी उपलब्ध नहीं है। प्रीव्यू और दोनों मुफ़्त कैमरे इस्तेमाल कर सकते हैं।</string>
+    <string name="billing_not_configured">इस बिल्ड में खरीदारी उपलब्ध नहीं है। प्रीव्यू और चारों मुफ़्त कैमरे इस्तेमाल कर सकते हैं।</string>
     <string name="billing_pending">भुगतान लंबित है। Google Play की पुष्टि के बाद कैमरा अनलॉक होगा।</string>
     <string name="billing_preview_only">सिर्फ़ प्रीव्यू · फ़ोटो लेने के लिए अनलॉक करें</string>
     <string name="billing_processing">खरीदारी की पुष्टि हो रही है…</string>
@@ -20,7 +20,7 @@
     <string name="billing_restore_failed">खरीदारी बहाल नहीं हुई। Google Play खाता और कनेक्शन जाँचकर फिर कोशिश करें।</string>
     <string name="billing_restored">खरीदारी बहाल हुई: %1$d कैमरे अनलॉक हुए।</string>
     <string name="billing_success">%1$s अनलॉक हुआ। फ़ोटो लेने के लिए तैयार।</string>
-    <string name="billing_unavailable">Google Play से यह कैमरा लोड नहीं हुआ। कनेक्शन जाँचकर फिर कोशिश करें। दोनों मुफ़्त कैमरे उपलब्ध हैं।</string>
+    <string name="billing_unavailable">Google Play से यह कैमरा लोड नहीं हुआ। कनेक्शन जाँचकर फिर कोशिश करें। चारों मुफ़्त कैमरे उपलब्ध हैं।</string>
     <string name="billing_unlock_to_shoot">फ़ोटो लेने के लिए यह कैमरा अनलॉक करें</string>
     <string name="billing_verification_failed">खरीदारी की पुष्टि नहीं हुई। खरीदारी बहाल करके देखें। समस्या बनी रहे तो ऐप प्रकाशक से संपर्क करें।</string>
     <string name="camera_adjust_done">हो गया</string>
@@ -194,17 +194,17 @@
     <string name="purchase_back">वापस</string>
     <string name="purchase_busy_action">खरीदारी की पुष्टि हो रही है…</string>
     <string name="purchase_buy">%1$s में अनलॉक करें</string>
-    <string name="purchase_buy_all">सभी कैमरे खरीदें · %1$s</string>
+    <string name="purchase_buy_all">Pro लाइफटाइम अनलॉक करें · %1$s</string>
     <string name="purchase_buy_single">%1$s अनलॉक करें · %2$s</string>
     <string name="purchase_buy_unavailable">खरीदारी उपलब्ध नहीं है</string>
-    <string name="purchase_details">इस स्टाइल में फ़ोटो लेना अनलॉक करें। फ़ोटो आपके डिवाइस पर रहती हैं। दोनों मुफ़्त कैमरे उपलब्ध रहेंगे।</string>
+    <string name="purchase_details">इस स्टाइल में फ़ोटो लेना अनलॉक करें। फ़ोटो आपके डिवाइस पर रहती हैं। चारों मुफ़्त कैमरे उपलब्ध रहेंगे।</string>
     <string name="purchase_effect_heading">लुक देखें</string>
     <string name="purchase_one_time">एक बार खरीदें · कोई सदस्यता नहीं</string>
     <string name="purchase_owned">कैमरा अनलॉक है</string>
     <string name="purchase_payment_provider">भुगतान Google Play संभालता है। भुगतान स्क्रीन पर स्थानीय मुद्रा और अंतिम कीमत दिखती है।</string>
     <string name="purchase_pending_action">भुगतान लंबित है</string>
     <string name="purchase_preview">लाइव प्रीव्यू आज़माएँ</string>
-    <string name="purchase_preview_hint">लुक का प्रीव्यू मुफ़्त देखें। फ़ोटो लेने और सेव करने के लिए यह कैमरा अनलॉक करें।</string>
+    <string name="purchase_preview_hint">लाइव प्रीव्यू और मुफ़्त ट्रायल फ़ोटो आज़माएँ, फिर हमेशा के लिए अनलॉक करें।</string>
     <string name="purchase_price_loading">कीमत लोड हो रही है…</string>
     <string name="purchase_price_unavailable">कीमत उपलब्ध नहीं है</string>
     <string name="purchase_restore">खरीदारी बहाल करें</string>
@@ -348,4 +348,10 @@
         <item quantity="one">%1$d फ़ोटो · नई पहले</item>
         <item quantity="other">%1$d फ़ोटो · नई पहले</item>
     </plurals>
+    <string name="toy_video_saved">8mm · %1$ds MP4</string>
+    <string name="toy_import">आयात</string>
+    <string name="style_agfa_505_description">2009 पेस्टल कॉम्पैक्ट · सौम्य टोन</string>
+    <string name="style_pieni_8_description">1.2MP 8mm · गर्म मिनी टॉय कैमरा</string>
+    <string name="style_ccd_2003_description">Y2K डिजिटल · ठंडा फ़्लैश टोन</string>
+    <string name="style_classic_nc_description">नेगेटिव फ़िल्म · समृद्ध हरा टोन</string>
 </resources>

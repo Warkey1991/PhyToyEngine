@@ -484,7 +484,7 @@ def render_app_camera_screen(
         paste_rounded(im, tiles[tname], (tx, tray_y, tx + tile_s, tray_y + tile_s), radius=16,
                       stroke=GOLD if sel else (52, 54, 62), stroke_w=4 if sel else 1)
         # Lock badge on paid styles
-        if tname in ("DIGITAL 01", "PLASTIC 82", "STREET 84", "FISHEYE 05"):
+        if tname in ("CCD 2003", "CLASSIC NC", "DIGITAL 01", "PLASTIC 82", "STREET 84", "FISHEYE 05"):
             lx, ly = tx + tile_s - 18, tray_y + tile_s - 18
             d.ellipse([lx - 14, ly - 14, lx + 14, ly + 14], fill=(12, 13, 16, 235))
             d.rounded_rectangle([lx - 6, ly - 2, lx + 6, ly + 7], radius=2, outline=TEXT, width=2)
@@ -524,7 +524,7 @@ def build_01_hero(tiles, imgs):
         kicker="TRUE PHYSICS · NOT FLAT FILTERS",
         line1="Real CCD & 35mm",
         line2="Film On Your Phone",
-        subtitle="6 Free Cameras · Zero Ads · No Subscriptions",
+        subtitle="4 Free Cameras · Free Pro Trials · Zero Ads",
     )
     vf = imgs["street_ccd_2003"]
     screen = render_app_camera_screen(
@@ -532,7 +532,7 @@ def build_01_hero(tiles, imgs):
         viewfinder_img=vf,
         selected_name="CCD 2003",
         subtitle="Y2K Flash Digicam · Cool Silver Tone",
-        tray_names=["DH 2++ COLOR", "AGFA 505", "PIENI 8", "CCD 2003", "CLASSIC NC", "DIGITAL 01"],
+        tray_names=["DH 2++ COLOR", "CCD 2003", "CLASSIC NC", "DH 2++ MONO", "PLASTIC 82", "AGFA 505"],
         fx_pill_text="FX",
     )
     draw_phone_frame(base, screen, W // 2, 428, 670, 1430)
@@ -541,7 +541,7 @@ def build_01_hero(tiles, imgs):
     d = draw_rgba(base)
     for bx, by, txt, col in [
         (36, 760, "5-Stage\nPhysics ISP", GOLD),
-        (W - 222, 920, "6 Free\nNo Watermark", GREEN),
+        (W - 222, 920, "Free Trials\nNo Watermark", GREEN),
     ]:
         d.rounded_rectangle([bx, by, bx + 186, by + 94], radius=22, fill=(18, 19, 24, 245), outline=(*col, 180), width=2)
         d.text((bx + 93, by + 47), txt, font=font(22, "bold"), fill=col, anchor="mm", align="center")
@@ -562,8 +562,8 @@ def build_02_ten_cameras(tiles, imgs):
         ("DH 2++ MONO", "Hard-Grain Monochrome", True),
         ("AGFA 505", "Soft Pastel Pocket Digicam", True),
         ("PIENI 8", "1.2MP Keychain Mini Toy", True),
-        ("CCD 2003", "Y2K Flash-Ready Silver CCD", True),
-        ("CLASSIC NC", "Japanese Negative Teal-Warm", True),
+        ("CCD 2003", "Y2K Flash-Ready Silver CCD", False),
+        ("CLASSIC NC", "Japanese Negative Teal-Warm", False),
         ("DIGITAL 01", "2001 Blue-Silver Street CCD", False),
         ("PLASTIC 82", "1982 Lomo Rich Vignette", False),
         ("STREET 84", "Warm Golden Street Film", False),

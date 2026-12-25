@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Paint
 import android.graphics.Rect
+import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaExtractor
@@ -14,6 +15,7 @@ import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.Log
 import android.view.Surface
@@ -24,6 +26,8 @@ import java.nio.ByteOrder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.CancellationException
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -37,6 +41,12 @@ import kotlin.math.sin
  * when the clip is silent) before remuxing cleanly into Movies/PhyToy.
  */
 internal class RetroVideoImporter(private val context: Context) {
+    private val cancelled = AtomicBoolean(false)
+
+    fun cancel() {
+        cancelled.set(true)
+    }
+
     data class ImportedVideo(
         val uri: Uri,
         val displayName: String,
@@ -53,12 +63,16 @@ internal class RetroVideoImporter(private val context: Context) {
         frameMode: RetroFrameMode,
         lightLeakEnabled: Boolean,
         lofiAudioEnabled: Boolean,
+        brandName: String = RetroFinishingRenderer.resolveBrandWordmark(BuildConfig.PHOTO_SOFTWARE_NAME),
+        isoLabel: String = "ISO 200",
         onProgress: (Int) -> Unit,
     ): ImportedVideo {
-        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val displayName = "PT_8MM_IMP_$stamp.mp4"
-        val videoOnlyFile = File(context.cacheDir, "tmp_vid_$stamp.mp4")
-        val audioOnlyFile = File(context.cacheDir, "tmp_aud_$stamp.m4a")
+        cancelled.set(false)
+        cleanupStaleCacheFiles()
+        val uniqueId = "${SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())}_${java.lang.Long.toHexString(System.nanoTime()).takeLast(4)}"
+        val displayName = "PT_8MM_IMP_$uniqueId.mp4"
+        val videoOnlyFile = File(context.cacheDir, "tmp_vid_$uniqueId.mp4")
+        val audioOnlyFile = File(context.cacheDir, "tmp_aud_$uniqueId.m4a")
         val finalFile = File(context.cacheDir, displayName)
         val seed = System.currentTimeMillis()
         val dateStampText = DateStampRenderer.formatStamp(dateStampMode, seed)
@@ -93,6 +107,8 @@ internal class RetroVideoImporter(private val context: Context) {
                 frameMode = frameMode,
                 lightLeakEnabled = lightLeakEnabled,
                 seed = seed,
+                brandName = brandName,
+                isoLabel = isoLabel,
                 outputFile = videoOnlyFile,
                 onProgress = { pct -> onProgress(12 + (pct * 0.82f).roundToInt()) },
             )
@@ -145,6 +161,8 @@ internal class RetroVideoImporter(private val context: Context) {
         frameMode: RetroFrameMode,
         lightLeakEnabled: Boolean,
         seed: Long,
+        brandName: String,
+        isoLabel: String,
         outputFile: File,
         onProgress: (Int) -> Unit,
     ) {
@@ -179,6 +197,7 @@ internal class RetroVideoImporter(private val context: Context) {
             var lastGoodBitmap: Bitmap? = null
 
             for (i in 0 until totalFrames) {
+                if (cancelled.get()) throw CancellationException("8mm video import cancelled")
                 val timeUs = (i.toLong() * frameDurationUs).coerceAtMost((durationMs - 10L).coerceAtLeast(0L) * 1_000L)
                 val sampled = extractScaledFrame(retriever, timeUs, outWidth, outHeight)
                 val sourceFrame = if (sampled != null) {
@@ -224,6 +243,8 @@ internal class RetroVideoImporter(private val context: Context) {
                             styleName = styleName,
                             seed = seed,
                             frameIndex = i.toLong(),
+                            brandName = brandName,
+                            isoLabel = isoLabel,
                         )
                         canvas.restore()
                     } finally {
@@ -250,8 +271,11 @@ internal class RetroVideoImporter(private val context: Context) {
                 onProgress(((i + 1) * 100 / totalFrames).coerceIn(1, 99))
             }
 
+            val decodedAnyFrame = lastGoodBitmap != null
             lastGoodBitmap?.recycle()
-            check(totalFrames > 0) { "No frames decoded from selected video" }
+            lastGoodBitmap = null
+            check(totalFrames > 0 && decodedAnyFrame) { "No frames decoded from selected video" }
+            if (cancelled.get()) throw CancellationException("8mm video import cancelled")
             codec.signalEndOfInputStream()
             val finalDrain = drainVideoEncoder(
                 codec = codec,
@@ -316,7 +340,13 @@ internal class RetroVideoImporter(private val context: Context) {
         var started = muxerStarted
         var frameIdx = encodedFrameIndex
         val timeoutUs = if (endOfStream) 10_000L else 0L
+        val deadlineMs = SystemClock.elapsedRealtime() + EOS_DRAIN_TIMEOUT_MS
+        var iterations = 0
         while (true) {
+            if (endOfStream && (iterations >= MAX_EOS_DRAIN_ITERATIONS || SystemClock.elapsedRealtime() > deadlineMs)) {
+                throw IllegalStateException("8mm video import encoder timed out draining end-of-stream")
+            }
+            iterations += 1
             val idx = codec.dequeueOutputBuffer(bufferInfo, timeoutUs)
             when {
                 idx == MediaCodec.INFO_TRY_AGAIN_LATER -> if (!endOfStream) break
@@ -403,8 +433,15 @@ internal class RetroVideoImporter(private val context: Context) {
                 var inputDone = false
                 var outputDone = false
                 var actualChannels = channels
+                var pcmEncoding = AudioFormat.ENCODING_PCM_16BIT
+                val decodeDeadlineMs = SystemClock.elapsedRealtime() + AUDIO_CODEC_TIMEOUT_MS
 
                 while (!outputDone && writtenMono < maxMonoSamples) {
+                    if (cancelled.get()) return false
+                    if (SystemClock.elapsedRealtime() > decodeDeadlineMs) {
+                        Log.w(LOG_TAG, "Audio decode timed out; continuing video-only")
+                        return false
+                    }
                     if (!inputDone) {
                         val inIdx = decoder.dequeueInputBuffer(10_000L)
                         if (inIdx >= 0) {
@@ -428,20 +465,47 @@ internal class RetroVideoImporter(private val context: Context) {
                             if (fmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
                                 actualChannels = fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceIn(1, 6)
                             }
+                            if (fmt.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+                                pcmEncoding = fmt.getInteger(MediaFormat.KEY_PCM_ENCODING)
+                                if (pcmEncoding != AudioFormat.ENCODING_PCM_16BIT &&
+                                    pcmEncoding != AudioFormat.ENCODING_PCM_FLOAT
+                                ) {
+                                    Log.w(LOG_TAG, "Unsupported PCM encoding=$pcmEncoding; skipping audio")
+                                    return false
+                                }
+                            }
                         }
                         outIdx >= 0 -> {
                             val outBuf = decoder.getOutputBuffer(outIdx)
                             if (outBuf != null && info.size > 0) {
                                 outBuf.position(info.offset)
                                 outBuf.limit(info.offset + info.size)
-                                val shortCount = info.size / 2
-                                val rawShorts = ShortArray(shortCount)
-                                outBuf.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(rawShorts)
+                                val rawShorts = when (pcmEncoding) {
+                                    AudioFormat.ENCODING_PCM_FLOAT -> {
+                                        val floatCount = info.size / 4
+                                        val floats = FloatArray(floatCount)
+                                        outBuf.order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(floats)
+                                        ShortArray(floatCount) { i ->
+                                            (floats[i].coerceIn(-1f, 1f) * 32767f).roundToInt().toShort()
+                                        }
+                                    }
+                                    AudioFormat.ENCODING_PCM_16BIT -> {
+                                        val shortCount = info.size / 2
+                                        ShortArray(shortCount).also { buf ->
+                                            outBuf.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(buf)
+                                        }
+                                    }
+                                    else -> {
+                                        decoder.releaseOutputBuffer(outIdx, false)
+                                        Log.w(LOG_TAG, "Unsupported PCM encoding=$pcmEncoding; skipping audio")
+                                        return false
+                                    }
+                                }
 
                                 val monoChunk = if (lofiAudioEnabled) {
-                                    processor.processToMono(rawShorts, shortCount, actualChannels)
+                                    processor.processToMono(rawShorts, rawShorts.size, actualChannels)
                                 } else {
-                                    foldToMono(rawShorts, shortCount, actualChannels)
+                                    foldToMono(rawShorts, rawShorts.size, actualChannels)
                                 }
                                 val toCopy = min(monoChunk.size, maxMonoSamples - writtenMono)
                                 if (toCopy > 0) {
@@ -502,8 +566,16 @@ internal class RetroVideoImporter(private val context: Context) {
             var offset = 0
             var inputDone = false
             var outputDone = false
+            val encodeDeadlineMs = SystemClock.elapsedRealtime() + AUDIO_CODEC_TIMEOUT_MS
+            var eosDeadlineMs = Long.MAX_VALUE
 
             while (!outputDone) {
+                if (cancelled.get()) return false
+                val now = SystemClock.elapsedRealtime()
+                if (now > encodeDeadlineMs || now > eosDeadlineMs) {
+                    Log.w(LOG_TAG, "AAC encode timed out; continuing video-only")
+                    return false
+                }
                 if (!inputDone) {
                     val inIdx = encoder.dequeueInputBuffer(10_000L)
                     if (inIdx >= 0) {
@@ -513,6 +585,7 @@ internal class RetroVideoImporter(private val context: Context) {
                             val ptsUs = offset.toLong() * 1_000_000L / sampleRate
                             encoder.queueInputBuffer(inIdx, 0, 0, ptsUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                             inputDone = true
+                            eosDeadlineMs = SystemClock.elapsedRealtime() + EOS_DRAIN_TIMEOUT_MS
                         } else {
                             val maxShorts = inBuf.capacity() / 2
                             val count = min(maxShorts, pcm.size - offset)
@@ -649,7 +722,12 @@ internal class RetroVideoImporter(private val context: Context) {
                 source.inputStream().use { input -> input.copyTo(out) }
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                resolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
+                check(resolver.update(
+                    uri,
+                    ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) },
+                    null,
+                    null,
+                ) == 1) { "Unable to publish imported 8mm video" }
             }
             return uri
         } catch (error: Throwable) {
@@ -671,6 +749,19 @@ internal class RetroVideoImporter(private val context: Context) {
         }
     }
 
+    private fun cleanupStaleCacheFiles() {
+        val cutoff = System.currentTimeMillis() - STALE_CACHE_TTL_MS
+        runCatching {
+            context.cacheDir.listFiles()?.forEach { file ->
+                if (file.isFile && file.lastModified() < cutoff &&
+                    (file.name.startsWith("tmp_vid_") || file.name.startsWith("tmp_aud_") || file.name.startsWith("PT_8MM_"))
+                ) {
+                    file.delete()
+                }
+            }
+        }
+    }
+
     companion object {
         private const val LOG_TAG = "PhyToy8mmImporter"
         private const val ALBUM_NAME = "PhyToy"
@@ -679,5 +770,9 @@ internal class RetroVideoImporter(private val context: Context) {
         private const val MAX_FRAMES = 360
         private const val VIDEO_BITRATE_BPS = 1_600_000
         private const val AUDIO_BITRATE_BPS = 64_000
+        private const val EOS_DRAIN_TIMEOUT_MS = 3_000L
+        private const val MAX_EOS_DRAIN_ITERATIONS = 300
+        private const val AUDIO_CODEC_TIMEOUT_MS = 15_000L
+        private const val STALE_CACHE_TTL_MS = 60L * 60L * 1_000L
     }
 }

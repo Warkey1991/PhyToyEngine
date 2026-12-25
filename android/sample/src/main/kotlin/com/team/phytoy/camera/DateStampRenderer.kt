@@ -60,4 +60,47 @@ internal object DateStampRenderer {
         canvas.drawText(text, x, y, glowPaint)
         canvas.drawText(text, x, y, corePaint)
     }
+
+    /** Hardware-accelerated live viewfinder quartz stamp (no BlurMaskFilter software fallback). */
+    fun drawLivePreviewOnCanvas(canvas: Canvas, width: Int, height: Int, text: String) {
+        if (width <= 0 || height <= 0) return
+        val shortEdge = minOf(width, height).toFloat().coerceAtLeast(120f)
+        val textSize = shortEdge * 0.044f
+        val marginX = shortEdge * 0.055f
+        val marginY = shortEdge * 0.052f
+        val typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        val x = width - marginX
+        val y = height - marginY
+
+        val outerHalo = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.typeface = typeface
+            this.textSize = textSize
+            letterSpacing = 0.08f
+            textAlign = Paint.Align.RIGHT
+            style = Paint.Style.STROKE
+            strokeWidth = (textSize * 0.24f).coerceAtLeast(2f)
+            strokeJoin = Paint.Join.ROUND
+            color = 0x55FF4500
+        }
+        val midHalo = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.typeface = typeface
+            this.textSize = textSize
+            letterSpacing = 0.08f
+            textAlign = Paint.Align.RIGHT
+            style = Paint.Style.STROKE
+            strokeWidth = (textSize * 0.11f).coerceAtLeast(1.2f)
+            strokeJoin = Paint.Join.ROUND
+            color = 0x99FF6A1A.toInt()
+        }
+        val core = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.typeface = typeface
+            this.textSize = textSize
+            letterSpacing = 0.08f
+            textAlign = Paint.Align.RIGHT
+            color = 0xFFFFA844.toInt()
+        }
+        canvas.drawText(text, x, y, outerHalo)
+        canvas.drawText(text, x, y, midHalo)
+        canvas.drawText(text, x, y, core)
+    }
 }

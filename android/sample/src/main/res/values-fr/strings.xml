@@ -12,7 +12,7 @@
     <string name="billing_cancelled">Achat annulé. Cet appareil n’a pas été débloqué.</string>
     <string name="billing_error">Google Play n’a pas pu terminer la demande. Réessayez.</string>
     <string name="billing_loading">Connexion à Google Play…</string>
-    <string name="billing_not_configured">Les achats sont indisponibles dans cette version. L’aperçu et les deux appareils gratuits restent accessibles.</string>
+    <string name="billing_not_configured">Les achats sont indisponibles dans cette version. L’aperçu et les quatre appareils gratuits restent accessibles.</string>
     <string name="billing_pending">Paiement en attente. Cet appareil sera débloqué après confirmation par Google Play.</string>
     <string name="billing_preview_only">Aperçu uniquement · débloquez pour photographier</string>
     <string name="billing_processing">Confirmation de l’achat…</string>
@@ -20,7 +20,7 @@
     <string name="billing_restore_failed">Impossible de restaurer les achats. Vérifiez le compte Google Play et la connexion, puis réessayez.</string>
     <string name="billing_restored">Achats restaurés : %1$d appareils débloqués.</string>
     <string name="billing_success">%1$s débloqué. Prêt à photographier.</string>
-    <string name="billing_unavailable">Impossible de charger cet appareil depuis Google Play. Vérifiez la connexion et réessayez. Les deux appareils gratuits restent disponibles.</string>
+    <string name="billing_unavailable">Impossible de charger cet appareil depuis Google Play. Vérifiez la connexion et réessayez. Les quatre appareils gratuits restent disponibles.</string>
     <string name="billing_unlock_to_shoot">Débloquez cet appareil pour prendre une photo</string>
     <string name="billing_verification_failed">Impossible de confirmer cet achat. Essayez de restaurer les achats. Si le problème persiste, contactez l’éditeur.</string>
     <string name="camera_adjust_done">Terminé</string>
@@ -194,17 +194,17 @@
     <string name="purchase_back">Retour</string>
     <string name="purchase_busy_action">Confirmation de l’achat…</string>
     <string name="purchase_buy">Débloquer pour %1$s</string>
-    <string name="purchase_buy_all">Acheter tous les appareils · %1$s</string>
+    <string name="purchase_buy_all">Débloquer Pro à vie · %1$s</string>
     <string name="purchase_buy_single">Débloquer %1$s · %2$s</string>
     <string name="purchase_buy_unavailable">Achat indisponible</string>
-    <string name="purchase_details">Débloquez la prise de vue avec ce style. Les photos restent sur votre appareil. Les deux appareils gratuits restent disponibles.</string>
+    <string name="purchase_details">Débloquez la prise de vue avec ce style. Les photos restent sur votre appareil. Les quatre appareils gratuits restent disponibles.</string>
     <string name="purchase_effect_heading">Voir le rendu</string>
     <string name="purchase_one_time">Achat unique · sans abonnement</string>
     <string name="purchase_owned">Appareil débloqué</string>
     <string name="purchase_payment_provider">Le paiement est géré par Google Play. La devise locale et le prix final s’affichent lors du paiement.</string>
     <string name="purchase_pending_action">Paiement en attente</string>
     <string name="purchase_preview">Essayer l’aperçu en direct</string>
-    <string name="purchase_preview_hint">Essayez le rendu gratuitement. Débloquez cet appareil pour prendre et enregistrer des photos.</string>
+    <string name="purchase_preview_hint">Essayez l’aperçu en direct et les photos d’essai gratuites avant de tout débloquer à vie.</string>
     <string name="purchase_price_loading">Chargement du prix…</string>
     <string name="purchase_price_unavailable">Prix indisponible</string>
     <string name="purchase_restore">Restaurer les achats</string>
@@ -349,4 +349,10 @@
         <item quantity="many">%1$d de photos · plus récentes d’abord</item>
         <item quantity="other">%1$d photos · plus récentes d’abord</item>
     </plurals>
+    <string name="toy_video_saved">8mm · %1$ds MP4</string>
+    <string name="toy_import">IMPORTER</string>
+    <string name="style_agfa_505_description">Compact pastel 2009 · ton doux</string>
+    <string name="style_pieni_8_description">1,2 MP 8mm · mini jouet chaud</string>
+    <string name="style_ccd_2003_description">Numérique Y2K · flash froid net</string>
+    <string name="style_classic_nc_description">Négatif classique · verts profonds</string>
 </resources>

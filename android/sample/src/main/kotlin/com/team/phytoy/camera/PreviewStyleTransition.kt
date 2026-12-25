@@ -62,13 +62,13 @@ internal class PreviewStyleTransition(context: Context, private val preview: Vie
         // This overlay starts GONE, so it has no layout on the first switch.
         // The visible viewport tells us whether the host is ready to animate.
         motionEnabled = ValueAnimator.areAnimatorsEnabled() && preview.isLaidOut
-        Log.i("ToviCamUi", "Style transition begin: $oldAspect -> $newAspect, motion=$motionEnabled")
+        Log.i("PhyToyUi", "Style transition begin: $oldAspect -> $newAspect, motion=$motionEnabled")
         visibility = VISIBLE
         invalidate()
         val afterFade = {
             if (token == generation) {
                 committed = true
-                Log.i("ToviCamUi", "Style transition commit")
+                Log.i("PhyToyUi", "Style transition commit")
                 commit()
                 if (token == generation) animateFrame(token)
             }
@@ -123,7 +123,7 @@ internal class PreviewStyleTransition(context: Context, private val preview: Vie
         if (!isAwaitingFrame) return
         frameReady = true
         invalidate()
-        Log.i("ToviCamUi", "Style transition received new presented frame")
+        Log.i("PhyToyUi", "Style transition received new presented frame")
         revealIfReady(generation)
     }
 
@@ -145,13 +145,13 @@ internal class PreviewStyleTransition(context: Context, private val preview: Vie
     }
 
     private fun finish() {
-        Log.i("ToviCamUi", "Style transition finished")
+        Log.i("PhyToyUi", "Style transition finished")
         cancel()
     }
 
     /** Cancel pending callbacks on pause, errors, lens changes and detachment. */
     fun cancel() {
-        if (isRunning && !frameReady) Log.i("ToviCamUi", "Style transition cancelled before reveal")
+        if (isRunning && !frameReady) Log.i("PhyToyUi", "Style transition cancelled before reveal")
         generation += 1
         fadeOut?.cancel()
         frameMotion?.cancel()
@@ -185,19 +185,22 @@ internal class PreviewStyleTransition(context: Context, private val preview: Vie
         canvas.drawRect(0f, frame.bottom, width.toFloat(), height.toFloat(), mask)
         canvas.drawRect(0f, frame.top, frame.left, frame.bottom, mask)
         canvas.drawRect(frame.right, frame.top, width.toFloat(), frame.bottom, mask)
-        if (!frameReady && motionEnabled) {
+        if (!frameReady) {
             val unit = resources.displayMetrics.density
             val x = frame.centerX()
             val y = frame.centerY()
-            val step = ((android.os.SystemClock.uptimeMillis() / 80) % 6).toInt()
-            canvas.drawText(body, x, y, module)
-            for (i in 0..5) {
-                val left = x + (i - 3) * 10f * unit
-                module.alpha = if (i <= step) 255 else 65
-                canvas.drawRect(left, y + 9 * unit, left + 8 * unit, y + 12 * unit, module)
-            }
             module.alpha = 255
-            postInvalidateDelayed(80)
+            canvas.drawText(body, x, y, module)
+            if (motionEnabled) {
+                val step = ((android.os.SystemClock.uptimeMillis() / 80) % 6).toInt()
+                for (i in 0..5) {
+                    val left = x + (i - 3) * 10f * unit
+                    module.alpha = if (i <= step) 255 else 65
+                    canvas.drawRect(left, y + 9 * unit, left + 8 * unit, y + 12 * unit, module)
+                }
+                module.alpha = 255
+                postInvalidateDelayed(80)
+            }
         }
         val inset = border.strokeWidth / 2f
         canvas.drawRect(frame.left + inset, frame.top + inset, frame.right - inset, frame.bottom - inset, border)

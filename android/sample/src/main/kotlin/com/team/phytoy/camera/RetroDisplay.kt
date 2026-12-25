@@ -9,6 +9,7 @@ import android.view.View
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
 internal object RetroGeometry {
@@ -63,7 +64,7 @@ internal class RetroDisplay(context: Context) : View(context) {
     fun sample() {
         removeCallbacks(refresh)
         if (!isAttachedToWindow || windowVisibility != VISIBLE) return
-        CameraLifecycleQueue.execute {
+        samplerExecutor.execute {
             val level = runCatching {
                 context.getSystemService(BatteryManager::class.java)
                     .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
@@ -151,5 +152,11 @@ internal class RetroDisplay(context: Context) : View(context) {
         canvas.drawText(phase.ifEmpty { zoom.ifEmpty { "STBY" } }, w * .56f, base, ink)
         ink.textAlign = Paint.Align.RIGHT
         canvas.drawText(date, w - x, base, ink)
+    }
+
+    companion object {
+        private val samplerExecutor = Executors.newSingleThreadExecutor { task ->
+            Thread(task, "PhyToyDisplay").apply { isDaemon = true }
+        }
     }
 }

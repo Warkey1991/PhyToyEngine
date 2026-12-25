@@ -354,8 +354,13 @@ struct VulkanBackend::Impl {
     VkPipeline optics_pipeline{VK_NULL_HANDLE};
     VkPipeline sensor_pipeline{VK_NULL_HANDLE};
     VkPipeline isp_pipeline{VK_NULL_HANDLE};
-    std::map<std::array<int32_t, 6>, VkPipeline> preview_optics_pipelines;
-    std::map<std::array<int32_t, 7>, VkPipeline> preview_isp_pipelines;
+    struct CachedPreviewPipeline {
+        VkPipeline pipeline{VK_NULL_HANDLE};
+        uint64_t last_used_tick{};
+    };
+    uint64_t preview_pipeline_tick{};
+    std::map<std::array<int32_t, 6>, CachedPreviewPipeline> preview_optics_pipelines;
+    std::map<std::array<int32_t, 7>, CachedPreviewPipeline> preview_isp_pipelines;
     PreparedPreview prepared_preview;
     VkDescriptorSetLayout ahb_descriptor_layout{VK_NULL_HANDLE};
     VkPipelineLayout ahb_pipeline_layout{VK_NULL_HANDLE};
@@ -720,17 +725,15 @@ struct VulkanBackend::Impl {
     }
 
     template <size_t Count>
-    VkPipeline preview_pipeline(std::map<std::array<int32_t, Count>, VkPipeline>& pipelines,
+    VkPipeline preview_pipeline(std::map<std::array<int32_t, Count>, CachedPreviewPipeline>& pipelines,
                                 const std::array<int32_t, Count>& values,
                                 const uint32_t* words, size_t bytes, VkPipeline fallback) {
-        if (const auto found = pipelines.find(values); found != pipelines.end()) return found->second;
-        // Every completed graph waits for its fence, so old compute pipelines
-        // are idle here. Bound the cache across arbitrary preview size changes.
-        if (pipelines.size() >= 16U) {
-            const auto oldest = pipelines.begin();
-            if (oldest->second != fallback) vkDestroyPipeline(device, oldest->second, nullptr);
-            pipelines.erase(oldest);
+        const uint64_t tick = ++preview_pipeline_tick;
+        if (const auto found = pipelines.find(values); found != pipelines.end()) {
+            found->second.last_used_tick = tick;
+            return found->second.pipeline;
         }
+        // Create the new pipeline first so creation failure never evicts working entries.
         VkPipeline pipeline = VK_NULL_HANDLE;
         {
             std::array<VkSpecializationMapEntry, Count> entries{};
@@ -749,8 +752,33 @@ struct VulkanBackend::Impl {
                     "Preview control specialization halo=%d unavailable: %s", values[0], exception.what());
             }
         }
-        pipelines.emplace(values, pipeline);
+        // Every completed graph waits for its fence, so old compute pipelines
+        // are idle here. Bound the cache with true LRU eviction after creation succeeds.
+        try {
+            while (pipelines.size() >= 16U) {
+                auto oldest = pipelines.begin();
+                for (auto it = pipelines.begin(); it != pipelines.end(); ++it) {
+                    if (it->second.last_used_tick < oldest->second.last_used_tick) {
+                        oldest = it;
+                    }
+                }
+                if (oldest->second.pipeline != fallback && oldest->second.pipeline != VK_NULL_HANDLE) {
+                    vkDestroyPipeline(device, oldest->second.pipeline, nullptr);
+                }
+                pipelines.erase(oldest);
+            }
+            pipelines.emplace(values, CachedPreviewPipeline{pipeline, tick});
+        } catch (...) {
+            if (pipeline != fallback && pipeline != VK_NULL_HANDLE) {
+                vkDestroyPipeline(device, pipeline, nullptr);
+            }
+            throw;
+        }
         return pipeline;
+    }
+
+    void invalidate_preview_profile() noexcept {
+        prepared_preview = {};
     }
 
     PreparedPreview& prepare_preview(const HostProfile& host, const ToyProfile& toy,
@@ -759,6 +787,9 @@ struct VulkanBackend::Impl {
         // changes rebuild all parameters; capture continues to prepare its own set.
         if (prepared_preview.host == &host && prepared_preview.toy == &toy &&
             prepared_preview.width == width && prepared_preview.height == height) return prepared_preview;
+        // Clear stale pipeline references before rebuilding so eviction or failure
+        // can never leave prepared_preview holding a dangling VkPipeline handle.
+        prepared_preview = {};
         PreparedPreview fresh;
         fresh.host = &host;
         fresh.toy = &toy;
@@ -2213,13 +2244,13 @@ struct VulkanBackend::Impl {
         ahb_parameter_buffer.destroy();
         stage_buffer.destroy();
         destroy_ahb_pipeline();
-        for (const auto& [key, pipeline] : preview_optics_pipelines) {
-            if (device != VK_NULL_HANDLE && pipeline != VK_NULL_HANDLE && pipeline != optics_pipeline)
-                vkDestroyPipeline(device, pipeline, nullptr);
+        for (const auto& [key, entry] : preview_optics_pipelines) {
+            if (device != VK_NULL_HANDLE && entry.pipeline != VK_NULL_HANDLE && entry.pipeline != optics_pipeline)
+                vkDestroyPipeline(device, entry.pipeline, nullptr);
         }
-        for (const auto& [key, pipeline] : preview_isp_pipelines) {
-            if (device != VK_NULL_HANDLE && pipeline != VK_NULL_HANDLE && pipeline != isp_pipeline)
-                vkDestroyPipeline(device, pipeline, nullptr);
+        for (const auto& [key, entry] : preview_isp_pipelines) {
+            if (device != VK_NULL_HANDLE && entry.pipeline != VK_NULL_HANDLE && entry.pipeline != isp_pipeline)
+                vkDestroyPipeline(device, entry.pipeline, nullptr);
         }
         preview_optics_pipelines.clear();
         preview_isp_pipelines.clear();
@@ -2290,6 +2321,12 @@ void VulkanBackend::forget_ahardware_buffer(AHardwareBuffer* buffer) noexcept {
     if (impl_ != nullptr) impl_->forget_ahardware_buffer(buffer);
 #else
     (void)buffer;
+#endif
+}
+
+void VulkanBackend::invalidate_preview_profile() noexcept {
+#if defined(__ANDROID__) && defined(PHYTOY_HAS_EMBEDDED_SPIRV)
+    if (impl_ != nullptr) impl_->invalidate_preview_profile();
 #endif
 }
 

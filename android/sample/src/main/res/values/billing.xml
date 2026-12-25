@@ -12,7 +12,7 @@
     <string name="purchase_title">Camera Style</string>
     <string name="purchase_back">Back</string>
     <string name="purchase_one_time">One-time purchase · no subscription</string>
-    <string name="purchase_details">Unlock photography with this camera style. Photos stay on your device. Your two free cameras remain available.</string>
+    <string name="purchase_details">Unlock photography with this camera style. Photos stay on your device. Your four free cameras remain available.</string>
     <string name="purchase_scope">Each camera is sold separately. Restore purchases using the same Google Play account after reinstalling or changing devices.</string>
     <string name="purchase_price_loading">Loading price…</string>
     <string name="purchase_price_unavailable">Price unavailable</string>
@@ -23,7 +23,7 @@
     <string name="purchase_owned">Camera unlocked</string>
     <string name="purchase_preview">Try live preview</string>
     <string name="purchase_use_camera">Use this camera</string>
-    <string name="purchase_preview_hint">Preview the look for free. Unlock this camera to take and save photos.</string>
+    <string name="purchase_preview_hint">Preview live for free and try Pro shots before unlocking forever.</string>
     <string name="purchase_restore">Restore purchases</string>
     <string name="purchase_retry">Retry connection</string>
     <string name="purchase_payment_provider">Payment is handled by Google Play. Your local currency and final price appear in its payment sheet.</string>
@@ -35,8 +35,8 @@
     <string name="settings_restore_purchases_hint">Find camera unlocks for your current Google Play account.</string>
     <string name="settings_style_locked">%1$s · Locked</string>
     <string name="billing_loading">Connecting to Google Play…</string>
-    <string name="billing_not_configured">Purchases are not available in this build. You can still try the preview and use the two free cameras.</string>
-    <string name="billing_unavailable">Couldn’t load this camera from Google Play. Check your connection and try again. The two free cameras remain available.</string>
+    <string name="billing_not_configured">Purchases are not available in this build. You can still try the preview and use the four free cameras.</string>
+    <string name="billing_unavailable">Couldn’t load this camera from Google Play. Check your connection and try again. The four free cameras remain available.</string>
     <string name="billing_pending">Payment is pending. This camera will unlock after Google Play confirms payment.</string>
     <string name="billing_processing">Confirming your purchase…</string>
     <string name="billing_cancelled">Purchase cancelled. You haven’t unlocked this camera.</string>
@@ -52,7 +52,7 @@
     <string name="purchase_single_title">Only %1$s</string>
     <string name="purchase_single_benefit">Permanently unlock this camera only. Other cameras are sold separately.</string>
     <string name="purchase_all_owned">All cameras unlocked · Lifetime</string>
-    <string name="purchase_buy_all">Buy all cameras · %1$s</string>
+    <string name="purchase_buy_all">Unlock Pro Lifetime · %1$s</string>
     <string name="purchase_buy_single">Unlock %1$s · %2$s</string>
     <string name="purchase_selected_price">%1$s · %2$s</string>
     <string name="purchase_upgrade_no_credit">Previously purchased single cameras are not deducted from the full price of the lifetime pack.</string>

@@ -13,6 +13,9 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.text.TextPaint
+import android.text.TextUtils
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -25,6 +28,17 @@ import kotlin.math.sin
  * onto still photos and 8mm video frames.
  */
 internal object RetroFinishingRenderer {
+
+    /** Derives the uppercase short imprint wordmark from the flavor's software name (e.g. ToviCam -> TOVI, Pomi Camera -> POMI). */
+    fun resolveBrandWordmark(softwareName: String = BuildConfig.PHOTO_SOFTWARE_NAME): String {
+        val firstWord = softwareName.trim().split(Regex("\\s+")).firstOrNull().orEmpty()
+        val stripped = when {
+            firstWord.length > 6 && firstWord.endsWith("Camera", ignoreCase = true) -> firstWord.dropLast(6)
+            firstWord.length > 3 && firstWord.endsWith("Cam", ignoreCase = true) -> firstWord.dropLast(3)
+            else -> firstWord
+        }
+        return stripped.uppercase(Locale.US).ifBlank { "FILM" }
+    }
 
     /**
      * Draws an optical film-door light leak onto [canvas] using SCREEN blending so highlights
@@ -141,6 +155,8 @@ internal object RetroFinishingRenderer {
         styleCode: String,
         styleName: String,
         capturedAtMillis: Long,
+        brandName: String = resolveBrandWordmark(),
+        isoLabel: String = "ISO 200",
     ): Bitmap {
         val stampText = DateStampRenderer.formatStamp(dateStampMode, capturedAtMillis)
         if (frameMode == RetroFrameMode.NONE && !lightLeakEnabled && stampText == null) {
@@ -166,9 +182,9 @@ internal object RetroFinishingRenderer {
 
         val framed = when (frameMode) {
             RetroFrameMode.NONE -> exposed
-            RetroFrameMode.FILM_35MM -> wrap35mmFilmFrame(exposed, styleCode, capturedAtMillis)
-            RetroFrameMode.POLAROID -> wrapPolaroidFrame(exposed, styleName, stampText, capturedAtMillis)
-            RetroFrameMode.CCD_VIEWFINDER -> wrapCcdViewfinderFrame(exposed, styleCode, styleName)
+            RetroFrameMode.FILM_35MM -> wrap35mmFilmFrame(exposed, styleCode, capturedAtMillis, brandName)
+            RetroFrameMode.POLAROID -> wrapPolaroidFrame(exposed, styleName, capturedAtMillis, brandName)
+            RetroFrameMode.CCD_VIEWFINDER -> wrapCcdViewfinderFrame(exposed, styleCode, styleName, isoLabel)
         }
         if (exposed !== source && framed !== exposed) {
             exposed.recycle()
@@ -194,6 +210,8 @@ internal object RetroFinishingRenderer {
         styleName: String,
         seed: Long,
         frameIndex: Long,
+        brandName: String = resolveBrandWordmark(),
+        isoLabel: String = "ISO 200",
     ) {
         val phase = frameIndex * 0.14f
         when (frameMode) {
@@ -205,8 +223,14 @@ internal object RetroFinishingRenderer {
             }
             RetroFrameMode.FILM_35MM -> {
                 canvas.drawColor(0xFF0A0A0B.toInt())
-                val rail = (outWidth * 0.115f).roundToInt().coerceAtLeast(36)
-                val inner = Rect(rail, (outHeight * 0.025f).roundToInt(), outWidth - rail, outHeight - (outHeight * 0.025f).roundToInt())
+                val landscape = outWidth > outHeight
+                val rail = (min(outWidth, outHeight) * 0.115f).roundToInt().coerceAtLeast(36)
+                val gap = (min(outWidth, outHeight) * 0.025f).roundToInt()
+                val inner = if (landscape) {
+                    Rect(gap, rail, outWidth - gap, outHeight - rail)
+                } else {
+                    Rect(rail, gap, outWidth - rail, outHeight - gap)
+                }
                 val save = canvas.save()
                 canvas.clipRect(inner)
                 canvas.drawBitmap(source, srcRect, inner, paint)
@@ -221,7 +245,11 @@ internal object RetroFinishingRenderer {
                     DateStampRenderer.drawOnCanvas(canvas, inner.width(), inner.height(), dateStampText)
                     canvas.restoreToCount(stampSave)
                 }
-                draw35mmSideRails(canvas, outWidth, outHeight, rail, styleCode, seed)
+                if (landscape) {
+                    draw35mmHorizontalRails(canvas, outWidth, outHeight, rail, styleCode, seed, brandName)
+                } else {
+                    draw35mmSideRails(canvas, outWidth, outHeight, rail, styleCode, seed, brandName)
+                }
             }
             RetroFrameMode.POLAROID -> {
                 canvas.drawColor(0xFFF3EFE6.toInt())
@@ -243,7 +271,7 @@ internal object RetroFinishingRenderer {
                     DateStampRenderer.drawOnCanvas(canvas, inner.width(), inner.height(), dateStampText)
                     canvas.restoreToCount(stampSave)
                 }
-                drawPolaroidDecor(canvas, outWidth, outHeight, inner, styleName, dateStampText)
+                drawPolaroidDecor(canvas, outWidth, outHeight, inner, styleName, brandName)
             }
             RetroFrameMode.CCD_VIEWFINDER -> {
                 canvas.drawColor(0xFF07080A.toInt())
@@ -263,62 +291,112 @@ internal object RetroFinishingRenderer {
                     DateStampRenderer.drawOnCanvas(canvas, inner.width(), inner.height(), dateStampText)
                     canvas.restoreToCount(stampSave)
                 }
-                drawCcdHudOverlay(canvas, inner, styleCode, styleName, isVideo = true, frameIndex = frameIndex)
+                drawCcdHudOverlay(canvas, inner, styleCode, styleName, isVideo = true, frameIndex = frameIndex, isoLabel = isoLabel)
             }
         }
     }
 
-    /** Subtle viewfinder preview overlay so the user sees the active frame before pressing shutter. */
+    private fun drawLightLeakPreview(canvas: Canvas, inner: Rect) {
+        if (inner.width() <= 0 || inner.height() <= 0) return
+        val save = canvas.save()
+        canvas.clipRect(inner)
+        val leakW = inner.width() * 0.24f
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.SCREEN)
+            shader = LinearGradient(
+                inner.left.toFloat(), inner.top.toFloat(),
+                inner.left + leakW, inner.top + inner.height() * 0.12f,
+                intArrayOf(0x66FF4E14, 0x33FF982C, 0x00FF5818),
+                floatArrayOf(0f, 0.45f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        }
+        canvas.drawRect(inner.left.toFloat(), inner.top.toFloat(), inner.left + leakW * 1.15f, inner.bottom.toFloat(), paint)
+        canvas.restoreToCount(save)
+    }
+
+    /** Subtle viewfinder preview overlay so the user sees the active frame & date stamp before pressing shutter. */
     fun drawLivePreviewOverlay(
         canvas: Canvas,
         width: Int,
         height: Int,
         frameMode: RetroFrameMode,
         lightLeakEnabled: Boolean,
+        dateStampMode: DateStampMode = DateStampMode.OFF,
         styleCode: String,
         styleName: String,
+        brandName: String = resolveBrandWordmark(),
+        isoLabel: String = "ISO 200",
     ) {
         if (width <= 0 || height <= 0) return
-        if (lightLeakEnabled) {
-            // Very gentle preview hint on the left edge so users remember Light Leak is armed
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                shader = LinearGradient(
-                    0f, 0f, width * 0.16f, 0f,
-                    intArrayOf(0x40FF5818, 0x00FF5818),
-                    null,
-                    Shader.TileMode.CLAMP,
-                )
-            }
-            canvas.drawRect(0f, 0f, width * 0.16f, height.toFloat(), paint)
-        }
+        val stampText = DateStampRenderer.formatStamp(dateStampMode)
         when (frameMode) {
-            RetroFrameMode.NONE -> Unit
+            RetroFrameMode.NONE -> {
+                val inner = Rect(0, 0, width, height)
+                if (lightLeakEnabled) drawLightLeakPreview(canvas, inner)
+                if (stampText != null) {
+                    DateStampRenderer.drawLivePreviewOnCanvas(canvas, width, height, stampText)
+                }
+            }
             RetroFrameMode.FILM_35MM -> {
-                val rail = (width * 0.085f).roundToInt().coerceAtLeast(24)
+                val landscape = width > height
+                val rail = (min(width, height) * 0.105f).roundToInt().coerceAtLeast(24)
                 val railPaint = Paint().apply { color = 0xCC0A0A0B.toInt() }
-                canvas.drawRect(0f, 0f, rail.toFloat(), height.toFloat(), railPaint)
-                canvas.drawRect((width - rail).toFloat(), 0f, width.toFloat(), height.toFloat(), railPaint)
-                draw35mmSideRails(canvas, width, height, rail, styleCode, 24L)
+                val inner = if (landscape) {
+                    canvas.drawRect(0f, 0f, width.toFloat(), rail.toFloat(), railPaint)
+                    canvas.drawRect(0f, (height - rail).toFloat(), width.toFloat(), height.toFloat(), railPaint)
+                    draw35mmHorizontalRails(canvas, width, height, rail, styleCode, 24L, brandName)
+                    Rect(0, rail, width, (height - rail).coerceAtLeast(rail + 1))
+                } else {
+                    canvas.drawRect(0f, 0f, rail.toFloat(), height.toFloat(), railPaint)
+                    canvas.drawRect((width - rail).toFloat(), 0f, width.toFloat(), height.toFloat(), railPaint)
+                    draw35mmSideRails(canvas, width, height, rail, styleCode, 24L, brandName)
+                    Rect(rail, 0, (width - rail).coerceAtLeast(rail + 1), height)
+                }
+                if (lightLeakEnabled) drawLightLeakPreview(canvas, inner)
+                if (stampText != null) {
+                    val save = canvas.save()
+                    canvas.translate(inner.left.toFloat(), inner.top.toFloat())
+                    DateStampRenderer.drawLivePreviewOnCanvas(canvas, inner.width().coerceAtLeast(1), inner.height().coerceAtLeast(1), stampText)
+                    canvas.restoreToCount(save)
+                }
             }
             RetroFrameMode.POLAROID -> {
-                val border = (min(width, height) * 0.045f).roundToInt().coerceAtLeast(12)
-                val bottom = (height * 0.13f).roundToInt().coerceAtLeast(48)
+                val minDim = min(width, height)
+                val side = (minDim * 0.062f).roundToInt().coerceAtLeast(14)
+                val top = (minDim * 0.062f).roundToInt().coerceAtLeast(16)
+                val bottom = (height * 0.165f).roundToInt().coerceAtLeast((side * 2.6f).roundToInt())
                 val paper = Paint().apply { color = 0xDDF3EFE6.toInt() }
-                canvas.drawRect(0f, 0f, width.toFloat(), border.toFloat(), paper)
-                canvas.drawRect(0f, 0f, border.toFloat(), height.toFloat(), paper)
-                canvas.drawRect((width - border).toFloat(), 0f, width.toFloat(), height.toFloat(), paper)
+                canvas.drawRect(0f, 0f, width.toFloat(), top.toFloat(), paper)
+                canvas.drawRect(0f, 0f, side.toFloat(), height.toFloat(), paper)
+                canvas.drawRect((width - side).toFloat(), 0f, width.toFloat(), height.toFloat(), paper)
                 canvas.drawRect(0f, (height - bottom).toFloat(), width.toFloat(), height.toFloat(), paper)
-                val inner = Rect(border, border, width - border, height - bottom)
-                drawPolaroidDecor(canvas, width, height, inner, styleName, null)
+                val inner = Rect(side, top, (width - side).coerceAtLeast(side + 1), (height - bottom).coerceAtLeast(top + 1))
+                if (lightLeakEnabled) drawLightLeakPreview(canvas, inner)
+                if (stampText != null) {
+                    val save = canvas.save()
+                    canvas.translate(inner.left.toFloat(), inner.top.toFloat())
+                    DateStampRenderer.drawLivePreviewOnCanvas(canvas, inner.width().coerceAtLeast(1), inner.height().coerceAtLeast(1), stampText)
+                    canvas.restoreToCount(save)
+                }
+                drawPolaroidDecor(canvas, width, height, inner, styleName, brandName)
             }
             RetroFrameMode.CCD_VIEWFINDER -> {
                 val pad = (min(width, height) * 0.025f).roundToInt().coerceAtLeast(8)
-                drawCcdHudOverlay(canvas, Rect(pad, pad, width - pad, height - pad), styleCode, styleName, isVideo = false, frameIndex = 0L)
+                val inner = Rect(pad, pad, (width - pad).coerceAtLeast(pad + 1), (height - pad).coerceAtLeast(pad + 1))
+                if (lightLeakEnabled) drawLightLeakPreview(canvas, inner)
+                if (stampText != null) {
+                    val save = canvas.save()
+                    canvas.translate(inner.left.toFloat(), inner.top.toFloat())
+                    DateStampRenderer.drawLivePreviewOnCanvas(canvas, inner.width().coerceAtLeast(1), inner.height().coerceAtLeast(1), stampText)
+                    canvas.restoreToCount(save)
+                }
+                drawCcdHudOverlay(canvas, inner, styleCode, styleName, isVideo = false, frameIndex = 0L, isoLabel = isoLabel)
             }
         }
     }
 
-    private fun wrap35mmFilmFrame(source: Bitmap, styleCode: String, seed: Long): Bitmap {
+    private fun wrap35mmFilmFrame(source: Bitmap, styleCode: String, seed: Long, brandName: String): Bitmap {
         val portrait = source.height >= source.width
         val rail = (min(source.width, source.height) * 0.135f).roundToInt().coerceAtLeast(42)
         val gap = (rail * 0.24f).roundToInt().coerceAtLeast(10)
@@ -337,15 +415,15 @@ internal object RetroFinishingRenderer {
                 color = 0x552A2622
             }
             canvas.drawRect(rail.toFloat(), gap.toFloat(), (rail + source.width).toFloat(), (gap + source.height).toFloat(), gatePaint)
-            draw35mmSideRails(canvas, outW, outH, rail, styleCode, seed)
+            draw35mmSideRails(canvas, outW, outH, rail, styleCode, seed, brandName)
         } else {
             canvas.drawBitmap(source, gap.toFloat(), rail.toFloat(), null)
-            draw35mmHorizontalRails(canvas, outW, outH, rail, styleCode, seed)
+            draw35mmHorizontalRails(canvas, outW, outH, rail, styleCode, seed, brandName)
         }
         return out
     }
 
-    private fun draw35mmSideRails(canvas: Canvas, outW: Int, outH: Int, rail: Int, styleCode: String, seed: Long) {
+    private fun draw35mmSideRails(canvas: Canvas, outW: Int, outH: Int, rail: Int, styleCode: String, seed: Long, brandName: String) {
         val holeW = rail * 0.44f
         val holeH = holeW * 1.38f
         val pitch = holeH * 1.92f
@@ -369,7 +447,7 @@ internal object RetroFinishingRenderer {
             y += pitch
         }
 
-        // Amber-gold Kodak/Tovi vertical film edge markings
+        // Amber-gold vertical film edge markings
         val frameNo = (abs((seed % 36L).toInt()) + 1)
         val markPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xE6F5A623.toInt()
@@ -382,16 +460,16 @@ internal object RetroFinishingRenderer {
 
         val saveL = canvas.save()
         canvas.rotate(-90f, leftMarkX, outH * 0.5f)
-        canvas.drawText("TOVI 400   $styleCode   SAFETY FILM", leftMarkX, outH * 0.5f + markPaint.textSize * 0.35f, markPaint)
+        canvas.drawText("$brandName 400   $styleCode   SAFETY FILM", leftMarkX, outH * 0.5f + markPaint.textSize * 0.35f, markPaint)
         canvas.restoreToCount(saveL)
 
         val saveR = canvas.save()
         canvas.rotate(90f, rightMarkX, outH * 0.5f)
-        canvas.drawText("▶ ${frameNo}A      ${frameNo + 1}      TOVI CAM", rightMarkX, outH * 0.5f + markPaint.textSize * 0.35f, markPaint)
+        canvas.drawText("▶ ${frameNo}A      ${frameNo + 1}      $brandName CAM", rightMarkX, outH * 0.5f + markPaint.textSize * 0.35f, markPaint)
         canvas.restoreToCount(saveR)
     }
 
-    private fun draw35mmHorizontalRails(canvas: Canvas, outW: Int, outH: Int, rail: Int, styleCode: String, seed: Long) {
+    private fun draw35mmHorizontalRails(canvas: Canvas, outW: Int, outH: Int, rail: Int, styleCode: String, seed: Long, brandName: String) {
         val holeH = rail * 0.44f
         val holeW = holeH * 1.38f
         val pitch = holeW * 1.92f
@@ -412,11 +490,11 @@ internal object RetroFinishingRenderer {
             textSize = (rail * 0.19f).coerceAtLeast(8f)
             textAlign = Paint.Align.CENTER
         }
-        canvas.drawText("TOVI 400   $styleCode   SAFETY FILM", outW * 0.5f, rail * 0.22f, markPaint)
-        canvas.drawText("▶ ${frameNo}A      ${frameNo + 1}      TOVI CAM", outW * 0.5f, outH - rail * 0.08f, markPaint)
+        canvas.drawText("$brandName 400   $styleCode   SAFETY FILM", outW * 0.5f, rail * 0.22f, markPaint)
+        canvas.drawText("▶ ${frameNo}A      ${frameNo + 1}      $brandName CAM", outW * 0.5f, outH - rail * 0.08f, markPaint)
     }
 
-    private fun wrapPolaroidFrame(source: Bitmap, styleName: String, stampText: String?, seed: Long): Bitmap {
+    private fun wrapPolaroidFrame(source: Bitmap, styleName: String, seed: Long, brandName: String): Bitmap {
         val side = (source.width * 0.068f).roundToInt().coerceAtLeast(24)
         val top = (source.width * 0.072f).roundToInt().coerceAtLeast(26)
         val chin = (source.height * 0.21f).roundToInt().coerceAtLeast((side * 3.1f).roundToInt())
@@ -437,11 +515,11 @@ internal object RetroFinishingRenderer {
         canvas.drawRect(0f, 0f, outW.toFloat(), outH.toFloat(), paperPaint)
         val inner = Rect(side, top, side + source.width, top + source.height)
         canvas.drawBitmap(source, null, inner, null)
-        drawPolaroidDecor(canvas, outW, outH, inner, styleName, stampText)
+        drawPolaroidDecor(canvas, outW, outH, inner, styleName, brandName)
         return out
     }
 
-    private fun drawPolaroidDecor(canvas: Canvas, outW: Int, outH: Int, inner: Rect, styleName: String, stampText: String?) {
+    private fun drawPolaroidDecor(canvas: Canvas, outW: Int, outH: Int, inner: Rect, styleName: String, brandName: String) {
         // Delicate recessed inner border shadow around photo window
         val frameStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
@@ -469,11 +547,11 @@ internal object RetroFinishingRenderer {
             textAlign = Paint.Align.RIGHT
             letterSpacing = 0.08f
         }
-        val rightLabel = stampText ?: "TOVI INSTANT"
-        canvas.drawText(rightLabel, inner.right.toFloat(), captionY, rightPaint)
+        // Keep the instant-film chin brand imprint clean; quartz date stamps render once inside the photo frame.
+        canvas.drawText("$brandName INSTANT", inner.right.toFloat(), captionY, rightPaint)
     }
 
-    private fun wrapCcdViewfinderFrame(source: Bitmap, styleCode: String, styleName: String): Bitmap {
+    private fun wrapCcdViewfinderFrame(source: Bitmap, styleCode: String, styleName: String, isoLabel: String): Bitmap {
         val bezel = (min(source.width, source.height) * 0.036f).roundToInt().coerceAtLeast(16)
         val outW = source.width + bezel * 2
         val outH = source.height + bezel * 2
@@ -482,7 +560,7 @@ internal object RetroFinishingRenderer {
         canvas.drawColor(0xFF07080A.toInt())
         val inner = Rect(bezel, bezel, bezel + source.width, bezel + source.height)
         canvas.drawBitmap(source, null, inner, null)
-        drawCcdHudOverlay(canvas, inner, styleCode, styleName, isVideo = false, frameIndex = 0L)
+        drawCcdHudOverlay(canvas, inner, styleCode, styleName, isVideo = false, frameIndex = 0L, isoLabel = isoLabel)
         return out
     }
 
@@ -493,6 +571,7 @@ internal object RetroFinishingRenderer {
         styleName: String,
         isVideo: Boolean,
         frameIndex: Long,
+        isoLabel: String = "ISO 200",
     ) {
         val w = inner.width().toFloat()
         val h = inner.height().toFloat()
@@ -588,11 +667,18 @@ internal object RetroFinishingRenderer {
             canvas.drawRect(cx0, batRect.top + cellGap, cx0 + cellW, batRect.bottom - cellGap, greenPaint)
         }
 
-        // Bottom-left camera readout (keeps bottom-right clear for quartz date stamp)
-        val bottomPaint = Paint(textPaint).apply {
+        // Bottom-left camera readout (ellipsized so square/480x640 frames never collide with bottom-right date stamp)
+        val bottomPaint = TextPaint(textPaint).apply {
             this.textSize = textSize * 0.84f
             color = 0xDDFFE082.toInt()
         }
-        canvas.drawText("$styleName  ISO 200", l + pad * 0.45f, b - pad * 0.38f, bottomPaint)
+        val maxReadoutWidth = ((r - l) - pad).coerceAtLeast(0f) * 0.56f
+        val readout = TextUtils.ellipsize(
+            "$styleName  $isoLabel",
+            bottomPaint,
+            maxReadoutWidth,
+            TextUtils.TruncateAt.END,
+        ).toString()
+        canvas.drawText(readout, l + pad * 0.45f, b - pad * 0.38f, bottomPaint)
     }
 }

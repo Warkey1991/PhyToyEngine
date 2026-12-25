@@ -69,7 +69,10 @@ internal class PlayBillingController(
     }
     private val retry = Runnable {
         retryScheduled = false
-        if (!closed) connectOrRefresh()
+        if (!closed) {
+            if (cacheWriteDirty) flushReceipts()
+            connectOrRefresh()
+        }
     }
     private val billingClient = BillingClient.newBuilder(appContext)
         .setListener { result, purchases -> dispatch { handlePurchasesUpdated(result, purchases.orEmpty()) } }
@@ -422,6 +425,8 @@ internal class PlayBillingController(
                         } else {
                             verificationJobs.remove(token)
                             restoreAwaiting = false
+                            // Clear requestedProductId so a background retry while shooting never force-switches the camera.
+                            requestedProductId?.let { if (it in purchase.products) requestedProductId = null }
                             emit(error(result, BillingError.ACKNOWLEDGEMENT_FAILED))
                             scheduleRetry(result.responseCode)
                             publish()

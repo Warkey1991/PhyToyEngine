@@ -12,7 +12,7 @@
     <string name="billing_cancelled">Pembelian dibatalkan. Kamera ini belum terbuka.</string>
     <string name="billing_error">Google Play tidak dapat menyelesaikan permintaan. Coba lagi.</string>
     <string name="billing_loading">Menghubungkan ke Google Play…</string>
-    <string name="billing_not_configured">Pembelian tidak tersedia dalam versi ini. Anda tetap dapat mencoba pratinjau dan dua kamera gratis.</string>
+    <string name="billing_not_configured">Pembelian tidak tersedia dalam versi ini. Anda tetap dapat mencoba pratinjau dan empat kamera gratis.</string>
     <string name="billing_pending">Pembayaran tertunda. Kamera ini terbuka setelah Google Play mengonfirmasi pembayaran.</string>
     <string name="billing_preview_only">Hanya pratinjau · buka kunci untuk memotret</string>
     <string name="billing_processing">Mengonfirmasi pembelian…</string>
@@ -20,7 +20,7 @@
     <string name="billing_restore_failed">Tidak dapat memulihkan pembelian. Periksa akun Google Play dan koneksi, lalu coba lagi.</string>
     <string name="billing_restored">Pembelian dipulihkan: %1$d kamera terbuka.</string>
     <string name="billing_success">%1$s terbuka. Siap memotret.</string>
-    <string name="billing_unavailable">Tidak dapat memuat kamera ini dari Google Play. Periksa koneksi dan coba lagi. Dua kamera gratis tetap tersedia.</string>
+    <string name="billing_unavailable">Tidak dapat memuat kamera ini dari Google Play. Periksa koneksi dan coba lagi. Empat kamera gratis tetap tersedia.</string>
     <string name="billing_unlock_to_shoot">Buka kamera ini untuk mengambil foto</string>
     <string name="billing_verification_failed">Tidak dapat mengonfirmasi pembelian. Coba pulihkan pembelian. Jika tetap terjadi, hubungi penerbit aplikasi.</string>
     <string name="camera_adjust_done">Selesai</string>
@@ -194,17 +194,17 @@
     <string name="purchase_back">Kembali</string>
     <string name="purchase_busy_action">Mengonfirmasi pembelian…</string>
     <string name="purchase_buy">Buka seharga %1$s</string>
-    <string name="purchase_buy_all">Beli semua kamera · %1$s</string>
+    <string name="purchase_buy_all">Buka Pro Selamanya · %1$s</string>
     <string name="purchase_buy_single">Buka %1$s · %2$s</string>
     <string name="purchase_buy_unavailable">Pembelian tidak tersedia</string>
-    <string name="purchase_details">Buka fitur pemotretan dengan gaya ini. Foto tetap di perangkat Anda. Dua kamera gratis tetap tersedia.</string>
+    <string name="purchase_details">Buka fitur pemotretan dengan gaya ini. Foto tetap di perangkat Anda. Empat kamera gratis tetap tersedia.</string>
     <string name="purchase_effect_heading">Lihat tampilannya</string>
     <string name="purchase_one_time">Pembelian satu kali · tanpa langganan</string>
     <string name="purchase_owned">Kamera terbuka</string>
     <string name="purchase_payment_provider">Pembayaran ditangani oleh Google Play. Mata uang lokal dan harga akhir muncul di layar pembayaran.</string>
     <string name="purchase_pending_action">Pembayaran tertunda</string>
     <string name="purchase_preview">Coba pratinjau langsung</string>
-    <string name="purchase_preview_hint">Pratinjau tampilan secara gratis. Buka kamera ini untuk mengambil dan menyimpan foto.</string>
+    <string name="purchase_preview_hint">Coba pratinjau langsung dan foto uji coba gratis sebelum membuka akses selamanya.</string>
     <string name="purchase_price_loading">Memuat harga…</string>
     <string name="purchase_price_unavailable">Harga tidak tersedia</string>
     <string name="purchase_restore">Pulihkan pembelian</string>
@@ -347,4 +347,10 @@
     <plurals name="gallery_photo_count">
         <item quantity="other">%1$d foto · terbaru dahulu</item>
     </plurals>
+    <string name="toy_video_saved">8mm · %1$ds MP4</string>
+    <string name="toy_import">IMPOR</string>
+    <string name="style_agfa_505_description">Kompak pastel 2009 · warna lembut</string>
+    <string name="style_pieni_8_description">1,2MP 8mm · kamera mainan hangat</string>
+    <string name="style_ccd_2003_description">Kamera Y2K · nuansa flash sejuk</string>
+    <string name="style_classic_nc_description">Film negatif · hijau klasik kaya</string>
 </resources>

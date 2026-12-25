@@ -43,7 +43,7 @@ internal class CameraAdjustmentPanel(context: Context) : FrameLayout(context) {
         thumbTintList = ColorStateList.valueOf(ToviTheme.TEXT)
         thumb = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(ToviTheme.TEXT); setSize(dp(12), dp(12)) }
         val track = GradientDrawable().apply { setColor(0x998A8A8A.toInt()); setSize(dp(2), dp(2)); cornerRadius = dp(1).toFloat() }
-        val fill = ClipDrawable(GradientDrawable().apply { setColor(ACCENT); cornerRadius = dp(1).toFloat() }, Gravity.LEFT, ClipDrawable.HORIZONTAL)
+        val fill = ClipDrawable(GradientDrawable().apply { setColor(ACCENT); cornerRadius = dp(1).toFloat() }, Gravity.START, ClipDrawable.HORIZONTAL)
         progressDrawable = LayerDrawable(arrayOf(track, fill)).apply {
             setId(0, android.R.id.background); setId(1, android.R.id.progress)
             setLayerHeight(0, dp(2)); setLayerHeight(1, dp(2))

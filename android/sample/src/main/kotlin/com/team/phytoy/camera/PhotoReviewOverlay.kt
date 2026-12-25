@@ -52,6 +52,7 @@ internal class PhotoReviewOverlay(context: Context) : FrameLayout(context) {
     private val retryButton = Button(context)
     private val actionScroll = ReviewActionScroll(context)
     private val actions = LinearLayout(context)
+    private val proTrialBanner = TextView(context)
     private val metadataRow = LinearLayout(context)
     private val styleCard = LinearLayout(context)
     private val cameraArt = CameraArtworkView(context)
@@ -64,19 +65,24 @@ internal class PhotoReviewOverlay(context: Context) : FrameLayout(context) {
     private val deleteButton = PhotoAction(context, R.id.review_delete, R.string.photo_delete, R.drawable.ic_photo_delete)
     private val infoButton = PhotoAction(context, R.id.review_info, R.string.photo_info, R.drawable.ic_photo_info)
     private val continueButton = TextView(context)
+    // Keep legacy internal preferences key so existing users retain saved favorites on upgrade.
     private val favorites = context.applicationContext.getSharedPreferences("tovicam_photo_ui", Context.MODE_PRIVATE)
     private val metadataWorker = Executors.newSingleThreadExecutor { task ->
-        Thread(task, "tovicam-photo-info").apply { isDaemon = true }
+        Thread(task, "phytoy-photo-info").apply { isDaemon = true }
     }
     private val main = Handler(Looper.getMainLooper())
     private var metadataWork: Future<*>? = null
     private var metadataGeneration = 0
     private var metadataUri: String? = null
     private var information = PhotoInformation()
-    private var deletionDialog: AlertDialog? = null
-    private var informationDialog: AlertDialog? = null
-    private var moreDialog: AlertDialog? = null
+    private val sheetScrim = FrameLayout(context)
+    private val sheetCard = LinearLayout(context)
+    private val sheetTitle = TextView(context)
+    private val sheetBody = LinearLayout(context)
+    private var sheetMode = SheetMode.NONE
+    private var infoBodyView: TextView? = null
     private var reviewBitmap: Bitmap? = null
+    private enum class SheetMode { NONE, MORE, DELETE, INFO }
     private var canPrevious = false
     private var canNext = false
     private var busy = false
@@ -99,8 +105,20 @@ internal class PhotoReviewOverlay(context: Context) : FrameLayout(context) {
     private var retryListener: ((PhotoStore.SavedPhoto) -> Unit)? = null
     private var visibilityListener: ((Boolean) -> Unit)? = null
     private var continueListener: (() -> Unit)? = null
+    private var proTrialUpgradeListener: (() -> Unit)? = null
 
     fun setOnContinueShootingListener(listener: () -> Unit) { continueListener = listener }
+
+    fun showProTrialBanner(text: CharSequence, onUpgrade: () -> Unit) {
+        proTrialUpgradeListener = onUpgrade
+        proTrialBanner.text = text
+        proTrialBanner.visibility = VISIBLE
+    }
+
+    fun clearProTrialBanner() {
+        proTrialUpgradeListener = null
+        proTrialBanner.visibility = GONE
+    }
     fun setOnReviewVisibilityChangedListener(listener: (Boolean) -> Unit) { visibilityListener = listener }
     fun setOnShareListener(listener: (PhotoStore.SavedPhoto) -> Unit) { shareListener = listener }
     /** Called only after the user confirms deletion of this exact photo. */
@@ -109,7 +127,7 @@ internal class PhotoReviewOverlay(context: Context) : FrameLayout(context) {
     fun setOnRetryListener(listener: (PhotoStore.SavedPhoto) -> Unit) { retryListener = listener }
     fun setNavigation(canPrevious: Boolean, canNext: Boolean) {
         this.canPrevious = canPrevious; this.canNext = canNext
-        moreDialog?.dismiss(); moreDialog = null
+        if (sheetMode == SheetMode.MORE) dismissSheet()
         updateActions()
     }
     fun setPhotoPosition(index: Int, total: Int) {
@@ -119,7 +137,7 @@ internal class PhotoReviewOverlay(context: Context) : FrameLayout(context) {
     }
     fun setBusy(busy: Boolean) {
         this.busy = busy
-        if (busy) { moreDialog?.dismiss(); moreDialog = null }
+        if (busy && sheetMode == SheetMode.MORE) dismissSheet()
         updateActions()
     }
 
@@ -170,6 +188,31 @@ internal class PhotoReviewOverlay(context: Context) : FrameLayout(context) {
                 cornerRadii = floatArrayOf(dp(22).toFloat(), dp(22).toFloat(), dp(22).toFloat(), dp(22).toFloat(), 0f, 0f, 0f, 0f)
             }
         }
+        proTrialBanner.apply {
+            textSize = 11.5f
+            setTextColor(ToviTheme.PRIMARY)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+            background = GradientDrawable().apply {
+                setColor(0x22FFC629)
+                cornerRadius = dp(12).toFloat()
+                setStroke(1, 0x88FFC629.toInt())
+            }
+            isClickable = true
+            isFocusable = true
+            visibility = GONE
+            accessibilityDelegate = buttonDelegate()
+            setOnClickListener {
+                val action = proTrialUpgradeListener ?: return@setOnClickListener
+                dismiss()
+                action()
+            }
+        }
+        actions.addView(proTrialBanner, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(10)
+        })
         configureMetadata()
         actions.addView(metadataRow, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         actionGrid.orientation = LinearLayout.VERTICAL
@@ -208,6 +251,7 @@ internal class PhotoReviewOverlay(context: Context) : FrameLayout(context) {
             addView(actions, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }
         photoBody.addView(actionScroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        setupDarkSheet()
         setOnApplyWindowInsetsListener { view, insets ->
             if (Build.VERSION.SDK_INT >= 30) {
                 val system = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
@@ -337,7 +381,8 @@ internal class PhotoReviewOverlay(context: Context) : FrameLayout(context) {
     }
 
     fun show(bitmap: Bitmap, saved: PhotoStore.SavedPhoto) {
-        deletionDialog?.dismiss(); deletionDialog = null
+        dismissSheet()
+        clearProTrialBanner()
         bindPhoto(saved)
         busy = false
         photo.setImageBitmap(bitmap)
@@ -357,7 +402,8 @@ internal class PhotoReviewOverlay(context: Context) : FrameLayout(context) {
     }
 
     fun setLoading(saved: PhotoStore.SavedPhoto) {
-        deletionDialog?.dismiss(); deletionDialog = null
+        dismissSheet()
+        clearProTrialBanner()
         bindPhoto(saved)
         busy = false
         photo.setImageBitmap(null)
@@ -372,14 +418,14 @@ internal class PhotoReviewOverlay(context: Context) : FrameLayout(context) {
     }
 
     fun setLoadFailed(text: CharSequence) {
+        clearProTrialBanner()
         loading.visibility = GONE; retryButton.visibility = VISIBLE
         stateText.text = text; stateViewport.visibility = VISIBLE
         updateActions()
     }
 
     private fun bindPhoto(saved: PhotoStore.SavedPhoto) {
-        informationDialog?.dismiss(); informationDialog = null
-        moreDialog?.dismiss(); moreDialog = null
+        if (sheetMode == SheetMode.INFO || sheetMode == SheetMode.MORE) dismissSheet()
         currentPhoto = saved
         val style = CameraStyle.entries.firstOrNull { it.shortCode == saved.styleCode }
         photo.inspectPixels = style?.sensorGrid != null
@@ -459,7 +505,7 @@ internal class PhotoReviewOverlay(context: Context) : FrameLayout(context) {
         information.aperture?.let { addStatistic(R.drawable.design_photo_aperture, context.getString(R.string.design_review_aperture, it),
             context.getString(R.string.design_review_aperture, it)) }
         information.iso?.let { addStatistic(0, it.toString(), context.getString(R.string.design_review_iso, it)) }
-        informationDialog?.takeIf { it.isShowing }?.setMessage(informationText())
+        if (sheetMode == SheetMode.INFO) infoBodyView?.text = informationText()
     }
 
     private fun addStatistic(icon: Int, text: String, description: String): LinearLayout {
@@ -505,40 +551,128 @@ internal class PhotoReviewOverlay(context: Context) : FrameLayout(context) {
         favoriteButton.contentDescription = context.getString(if (checked) R.string.design_review_favorite_remove else R.string.design_review_favorite_add)
     }
 
-    private fun showMore() {
-        if (moreDialog?.isShowing == true || busy) return
-        val panel = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), 0) }
-        fun item(id: Int, label: Int, enabled: Boolean, action: () -> Unit) {
-            panel.addView(Button(context).apply {
-                this.id = id; setText(label); isAllCaps = false
-                minimumHeight = dp(48); isEnabled = enabled
-                setOnClickListener { moreDialog?.dismiss(); moreDialog = null; if (!busy) action() }
-            }, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+    private fun setupDarkSheet() {
+        sheetScrim.apply {
+            visibility = GONE
+            setBackgroundColor(0xB8000000.toInt())
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { dismissSheet() }
         }
-        item(R.id.review_previous, R.string.photo_previous, canPrevious) { if (canPrevious) navigateListener?.invoke(-1) }
-        item(R.id.review_next, R.string.photo_next, canNext) { if (canNext) navigateListener?.invoke(1) }
-        item(R.id.review_zoom_reset, R.string.photo_zoom_reset, zoomed) { photo.resetZoom() }
-        val viewport = ScrollView(context).apply { addView(panel, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)) }
-        moreDialog = AlertDialog.Builder(context).setTitle(R.string.design_review_more_title).setView(viewport)
-            .setNegativeButton(R.string.review_metadata_close, null).setOnDismissListener { moreDialog = null }.show()
+        sheetCard.apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(14))
+            background = shape(0xFF15161B.toInt(), 20, 0x44FFC629)
+            isClickable = true
+        }
+        sheetTitle.apply {
+            textSize = 15f
+            setTextColor(ToviTheme.PRIMARY)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setPadding(dp(6), 0, dp(6), dp(10))
+        }
+        sheetCard.addView(sheetTitle, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        sheetBody.orientation = LinearLayout.VERTICAL
+        val scroller = ScrollView(context).apply {
+            isVerticalScrollBarEnabled = false
+            addView(sheetBody, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        }
+        sheetCard.addView(scroller, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        sheetScrim.addView(sheetCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
+            setMargins(dp(12), dp(48), dp(12), dp(12))
+        })
+        addView(sheetScrim, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    }
+
+    private fun presentSheet(mode: SheetMode, titleRes: Int) {
+        sheetMode = mode
+        sheetTitle.setText(titleRes)
+        sheetBody.removeAllViews()
+        infoBodyView = null
+        sheetScrim.visibility = VISIBLE
+        sheetScrim.alpha = 0f
+        sheetScrim.animate().alpha(1f).setDuration(140L).start()
+    }
+
+    private fun dismissSheet(): Boolean {
+        if (sheetScrim.visibility != VISIBLE && sheetMode == SheetMode.NONE) return false
+        sheetMode = SheetMode.NONE
+        infoBodyView = null
+        sheetScrim.visibility = GONE
+        sheetBody.removeAllViews()
+        return true
+    }
+
+    private fun sheetAction(id: Int, label: Int, textColor: Int = ToviTheme.TEXT, fillColor: Int = 0x18FFFFFF, enabled: Boolean = true, action: () -> Unit) {
+        sheetBody.addView(TextView(context).apply {
+            this.id = id
+            setText(label)
+            textSize = 14f
+            setTextColor(textColor)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            gravity = Gravity.CENTER
+            minimumHeight = dp(48)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = RippleDrawable(ColorStateList.valueOf(0x28FFFFFF), shape(fillColor, 12), shape(Color.WHITE, 12))
+            isEnabled = enabled
+            alpha = if (enabled) 1f else 0.4f
+            isClickable = enabled
+            isFocusable = enabled
+            accessibilityDelegate = buttonDelegate()
+            setOnClickListener { action() }
+        }, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+    }
+
+    private fun showMore() {
+        if (busy) return
+        presentSheet(SheetMode.MORE, R.string.design_review_more_title)
+        sheetAction(R.id.review_previous, R.string.photo_previous, enabled = canPrevious) {
+            dismissSheet(); if (!busy && canPrevious) navigateListener?.invoke(-1)
+        }
+        sheetAction(R.id.review_next, R.string.photo_next, enabled = canNext) {
+            dismissSheet(); if (!busy && canNext) navigateListener?.invoke(1)
+        }
+        sheetAction(R.id.review_zoom_reset, R.string.photo_zoom_reset, enabled = zoomed) {
+            dismissSheet(); if (!busy) photo.resetZoom()
+        }
+        sheetAction(View.NO_ID, R.string.review_metadata_close, textColor = ToviTheme.MUTED, fillColor = Color.TRANSPARENT) {
+            dismissSheet()
+        }
     }
 
     private fun confirmDeletion() {
         val saved = currentPhoto ?: return
-        if (deletionDialog?.isShowing == true) return
-        deletionDialog = AlertDialog.Builder(context).setTitle(R.string.photo_delete_title).setMessage(R.string.photo_delete_body)
-            .setNegativeButton(R.string.photo_delete_cancel, null)
-            .setPositiveButton(R.string.photo_delete_confirm) { _, _ ->
-                if (isShowing() && currentPhoto?.uri == saved.uri && !busy) deleteListener?.invoke(saved)
-            }.setOnDismissListener { deletionDialog = null }.show()
-        deletionDialog?.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(0xFFFFABA5.toInt())
+        presentSheet(SheetMode.DELETE, R.string.photo_delete_title)
+        sheetBody.addView(TextView(context).apply {
+            setText(R.string.photo_delete_body)
+            textSize = 13.5f
+            setTextColor(ToviTheme.TEXT)
+            setPadding(dp(6), dp(2), dp(6), dp(8))
+        })
+        sheetAction(View.NO_ID, R.string.photo_delete_confirm, textColor = 0xFFFF6B63.toInt(), fillColor = 0x24FF6B63) {
+            dismissSheet()
+            if (isShowing() && currentPhoto?.uri == saved.uri && !busy) deleteListener?.invoke(saved)
+        }
+        sheetAction(View.NO_ID, R.string.photo_delete_cancel, textColor = ToviTheme.MUTED, fillColor = Color.TRANSPARENT) {
+            dismissSheet()
+        }
     }
 
     private fun showInformation() {
-        if (currentPhoto == null || informationDialog?.isShowing == true) return
-        informationDialog = AlertDialog.Builder(context).setTitle(R.string.review_metadata_title).setMessage(informationText())
-            .setPositiveButton(R.string.review_metadata_close, null).setOnDismissListener { informationDialog = null }.show()
-        informationDialog?.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(ToviTheme.PRIMARY)
+        if (currentPhoto == null) return
+        presentSheet(SheetMode.INFO, R.string.review_metadata_title)
+        val infoView = TextView(context).apply {
+            text = informationText()
+            textSize = 13.5f
+            setTextColor(ToviTheme.TEXT)
+            setLineSpacing(dp(3).toFloat(), 1f)
+            setPadding(dp(6), dp(2), dp(6), dp(8))
+        }
+        infoBodyView = infoView
+        sheetBody.addView(infoView, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        sheetAction(View.NO_ID, R.string.review_metadata_close, textColor = ToviTheme.SURFACE, fillColor = ToviTheme.PRIMARY) {
+            dismissSheet()
+        }
     }
 
     private fun informationText(): String {
@@ -620,11 +754,9 @@ internal class PhotoReviewOverlay(context: Context) : FrameLayout(context) {
     }
 
     fun dismiss(): Boolean {
+        if (dismissSheet()) return true
         if (!isShowing()) return false
         animate().cancel(); removeCallbacks(hideZoomHint)
-        deletionDialog?.dismiss(); deletionDialog = null
-        informationDialog?.dismiss(); informationDialog = null
-        moreDialog?.dismiss(); moreDialog = null
         metadataGeneration++; metadataWork?.cancel(false); metadataWork = null; metadataUri = null
         visibility = GONE
         visibilityListener?.invoke(false)

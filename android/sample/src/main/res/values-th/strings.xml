@@ -12,7 +12,7 @@
     <string name="billing_cancelled">ยกเลิกการซื้อแล้ว กล้องนี้ยังไม่ปลดล็อก</string>
     <string name="billing_error">Google Play ดำเนินการตามคำขอไม่ได้ โปรดลองอีกครั้ง</string>
     <string name="billing_loading">กำลังเชื่อมต่อ Google Play…</string>
-    <string name="billing_not_configured">บิลด์นี้ไม่รองรับการซื้อ แต่ยังดูตัวอย่างและใช้กล้องฟรีทั้งสองได้</string>
+    <string name="billing_not_configured">บิลด์นี้ไม่รองรับการซื้อ แต่ยังดูตัวอย่างและใช้กล้องฟรีทั้งสี่ได้</string>
     <string name="billing_pending">รอชำระเงิน กล้องจะปลดล็อกเมื่อ Google Play ยืนยันการชำระเงิน</string>
     <string name="billing_preview_only">ดูตัวอย่างเท่านั้น · ปลดล็อกเพื่อถ่ายภาพ</string>
     <string name="billing_processing">กำลังยืนยันการซื้อ…</string>
@@ -20,7 +20,7 @@
     <string name="billing_restore_failed">คืนค่าการซื้อไม่ได้ ตรวจสอบ บัญชี Google Play และการเชื่อมต่อแล้วลองอีกครั้ง</string>
     <string name="billing_restored">คืนค่าการซื้อแล้ว ปลดล็อกกล้อง %1$d แบบ</string>
     <string name="billing_success">ปลดล็อก %1$s แล้ว พร้อมถ่ายภาพ</string>
-    <string name="billing_unavailable">โหลดกล้องนี้จาก Google Play ไม่ได้ ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง ยังใช้กล้องฟรีทั้งสองได้</string>
+    <string name="billing_unavailable">โหลดกล้องนี้จาก Google Play ไม่ได้ ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง ยังใช้กล้องฟรีทั้งสี่ได้</string>
     <string name="billing_unlock_to_shoot">ปลดล็อกกล้องนี้เพื่อถ่ายภาพ</string>
     <string name="billing_verification_failed">ยืนยันการซื้อไม่ได้ ลองคืนค่าการซื้อ หากยังมีปัญหาให้ติดต่อผู้เผยแพร่แอป</string>
     <string name="camera_adjust_done">เสร็จสิ้น</string>
@@ -194,17 +194,17 @@
     <string name="purchase_back">กลับ</string>
     <string name="purchase_busy_action">กำลังยืนยันการซื้อ…</string>
     <string name="purchase_buy">ปลดล็อกในราคา %1$s</string>
-    <string name="purchase_buy_all">ซื้อกล้องทั้งหมด · %1$s</string>
+    <string name="purchase_buy_all">ปลดล็อก Pro ถาวร · %1$s</string>
     <string name="purchase_buy_single">ปลดล็อก %1$s · %2$s</string>
     <string name="purchase_buy_unavailable">ซื้อไม่ได้ในขณะนี้</string>
-    <string name="purchase_details">ปลดล็อกการถ่ายภาพด้วยสไตล์นี้ ภาพยังอยู่ในอุปกรณ์ และยังใช้กล้องฟรีทั้งสองได้</string>
+    <string name="purchase_details">ปลดล็อกการถ่ายภาพด้วยสไตล์นี้ ภาพยังอยู่ในอุปกรณ์ และยังใช้กล้องฟรีทั้งสี่ได้</string>
     <string name="purchase_effect_heading">ดูลุคภาพ</string>
     <string name="purchase_one_time">ซื้อครั้งเดียว · ไม่มีการสมัครสมาชิก</string>
     <string name="purchase_owned">ปลดล็อกกล้องแล้ว</string>
     <string name="purchase_payment_provider">Google Play เป็นผู้จัดการการชำระเงิน โดยจะแสดงสกุลเงินท้องถิ่นและราคาสุดท้ายในหน้าชำระเงิน</string>
     <string name="purchase_pending_action">รอชำระเงิน</string>
     <string name="purchase_preview">ลองดูภาพตัวอย่างสด</string>
-    <string name="purchase_preview_hint">ดูตัวอย่างลุคได้ฟรี ปลดล็อกกล้องนี้เพื่อถ่ายและบันทึกภาพ</string>
+    <string name="purchase_preview_hint">ดูตัวอย่างสดและทดลองถ่ายฟรีได้ ก่อนปลดล็อกถาวร</string>
     <string name="purchase_price_loading">กำลังโหลดราคา…</string>
     <string name="purchase_price_unavailable">ราคาไม่พร้อมใช้งาน</string>
     <string name="purchase_restore">คืนค่าการซื้อ</string>
@@ -347,4 +347,10 @@
     <plurals name="gallery_photo_count">
         <item quantity="other">%1$d รูปภาพ · ใหม่ที่สุดก่อน</item>
     </plurals>
+    <string name="toy_video_saved">8mm · %1$ds MP4</string>
+    <string name="toy_import">นำเข้า</string>
+    <string name="style_agfa_505_description">คอมแพกต์พาสเทล 2009 · โทนนุ่ม</string>
+    <string name="style_pieni_8_description">1.2MP 8mm · กล้องทอยจิ๋วโทนอุ่น</string>
+    <string name="style_ccd_2003_description">ดิจิทัล Y2K · โทนแฟลชเย็นใส</string>
+    <string name="style_classic_nc_description">ฟิล์มเนกาทีฟ · โทนเขียวคลาสสิก</string>
 </resources>

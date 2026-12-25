@@ -27,13 +27,13 @@ Tovi Camera 拒绝千篇一律的平面滤镜贴图，采用自研 C++ + Vulkan 
 
 【为什么摄影与复古玩家都选择 Tovi Camera？】
 • 真物理成像管线，不是普通滤镜：从取景预览、实拍直出到相册老照片冲洗，全部经过 5 阶段物理光学与虚拟传感器模拟，明暗层次自然耐看。
-• 6 款高人气复古相机免费直出无水印：
-  - CCD 2003：千禧年金属卡片机，冷白清透肤色与复古直闪氛围
-  - CLASSIC NC：日系经典负片，标志性胶片青绿暗部与温润人像
+• 4 款经典复古玩具相机永久免费直出无水印：
   - DH 2++ 彩色 / 黑白：致敬 2009 经典玩具数码神机，支持 ISO 100/800 与 1m-∞ / 4cm 微距切换
   - AGFA 505：柔和淡雅日杂色调卡片机
   - PIENI 8：122 万像素超迷你钥匙扣玩具感
-• 4 款收藏级专业机型（支持免费实景预览，一次买断永久拥有）：
+• 6 款旗舰与收藏级 PRO 机型（支持免费无水印实拍试用 + 实景预览，一次买断永久拥有）：
+  - CCD 2003：千禧年金属卡片机，冷白清透肤色与复古直闪氛围
+  - CLASSIC NC：日系经典负片，标志性胶片青绿暗部与温润人像
   - DIGITAL 01：2001 冷银蓝调街拍 CCD
   - PLASTIC 82：1982 LOMO 浓郁暗角与暖金撞色
   - STREET 84：高反差粗颗粒街头纪实黑白
@@ -87,13 +87,13 @@ Zero ads. Zero subscriptions. Zero forced watermarks. Just pure retro photograph
 
 WHY CREATORS LOVE TOVI CAMERA
 • Real 5-Stage Physical Camera Engine (C++ / Vulkan): Simulates real virtual sensor grids, chromatic optics, highlight halation, vignette, and organic film grain in live preview, stills, and imported gallery media.
-• 6 Free Cameras Ready to Shoot (No Watermarks):
-  - CCD 2003: Iconic Y2K metallic pocket digicam with crisp flash-ready tones
-  - CLASSIC NC: Japanese classic negative film with signature teal shadows and warm skin
+• 4 Free Cameras Ready to Shoot (No Watermarks):
   - DH 2++ COLOR & MONO: Rare 2009 cult toy digital camera look with ISO 100/800 and 1m–∞ / 4cm macro focus
   - AGFA 505: Soft 2009 pastel everyday pocket digicam
   - PIENI 8: Ultra-mini 1.2MP keychain toy aesthetic
-• 4 Collectible Pro Cameras (Live Trial + One-Time Lifetime Unlock):
+• 6 Flagship & Collectible Pro Cameras (Free No-Watermark Trial Shots + Live Preview + One-Time Lifetime Unlock):
+  - CCD 2003: Iconic Y2K metallic pocket digicam with crisp flash-ready tones
+  - CLASSIC NC: Japanese classic negative film with signature teal shadows and warm skin
   - DIGITAL 01: 2001 blue-silver street CCD
   - PLASTIC 82: 1982 Lomo warm vignette & bold color pop
   - STREET 84: 1984 gritty high-contrast street monochrome
@@ -146,14 +146,12 @@ Tovi Camera - 빈티지 CCD 필름 & 8mm 카메라
 Tovi Camera는 단순한 2D 필터가 아닌 자체 C++·Vulkan 물리 광학/센서 시뮬레이션 엔진으로 진짜 필름 입자, 하이라이트 번짐, 빈티지 색감을 실시간 구현합니다. 광고 없음, 정기 구독 없음, 강제 워터마크 없음!
 
 [핵심 기능]
-• 무료 카메라 6종 (워터마크 없이 바로 촬영)
-  - CCD 2003: 청량한 Y2K 실버 디카 감성 & 플래시 톤
-  - CLASSIC NC: 일본 감성 클래식 네거티브 필름 (청록 섀도우 & 따뜻한 피부톤)
+• 무료 카메라 4종 (워터마크 없이 평생 무료 촬영)
   - DH 2++ COLOR / MONO: 레어 2009 토이 디카 감성 (ISO 100/800, 4cm 접사 지원)
   - AGFA 505: 부드러운 파스텔 톤 데일리 토이 디카
   - PIENI 8: 122만 화소 초미니 키링 토이 카메라 감성
-• 프로 컬렉션 4종 (실시간 미리보기 + 평생 1회 구매)
-  - DIGITAL 01 (2001 스트릿 블루 CCD) / PLASTIC 82 (로모 비네팅) / STREET 84 (고대비 흑백) / FISHEYE 05 (180° 어안)
+• 프로 컬렉션 6종 (무료 체험 촬영 + 실시간 미리보기 + 평생 1회 구매)
+  - CCD 2003 (Y2K 실버 디카) / CLASSIC NC (일본 클래식 네거티브) / DIGITAL 01 / PLASTIC 82 / STREET 84 / FISHEYE 05
 
 [8mm 빈티지 영상 & 로파이(Lo-Fi) 오디오]
 • 12fps 8mm 감성 영상 실시간 녹화 및 갤러리 동영상 8mm 변환 지원
@@ -175,9 +173,9 @@ CCD카메라, 빈티지카메라, 필름카메라, 레트로카메라, 8mm캠코
 
 ---
 
-## 四、更新日志 / What's New（`0.18.5` 首发/版本说明）
+## 四、更新日志 / What's New（`0.18.8` 旗舰手感与商业化全面升级）
 
 - **中文**：
-  > 全新旗舰体验上线！新增 CCD 2003 与 CLASSIC NC 经典负片；支持相册视频一键转 8mm（含 Lo-Fi 复古音频滤镜）与老照片物理引擎冲洗；全新底部黑金暗房特效条，实时预览 35mm 胶片齿孔、即时白边、CCD 取景框、红橙漏光与发光石英日期戳；支持音量键实体快门与同时保留原图。
+  > 旗舰手感与暗房体验大升级！同画幅相机支持零重启热切换；取景器实时预览发光复古日期戳、左右滑切相机、双击切前后摄与 3s/10s 定时自拍；支持默认无打断连拍；内建相册新增「8mm 视频」专区可直接回看与分享；新增 PRO 相机/暗房/视频转 8mm 免费无水印试用，全新买断页一屏尽览权益，永久无广告无订阅。
 - **English**：
-  > Major update! Added CCD 2003 & CLASSIC NC film cameras, Gallery Video-to-8mm converter with Lo-Fi vintage tape audio DSP, Gallery Photo developing, live darkroom FX dock (35mm sprockets, instant border, CCD viewfinder, optical light leaks, glowing quartz date stamps), volume-key shutter, and Keep Original photo mode.
+  > Major flagship upgrade! Instant hot-swap between same-aspect cameras without restarting the viewfinder, live quartz date stamp preview, swipe left/right to switch cameras, double-tap to flip lens, 3s/10s self-timer, smooth continuous shooting, dedicated 8mm Video tab in the in-app gallery, and free no-watermark Pro trials across cameras, Darkroom FX, and Video-to-8mm Lo-Fi conversion. Zero ads, zero subscriptions.

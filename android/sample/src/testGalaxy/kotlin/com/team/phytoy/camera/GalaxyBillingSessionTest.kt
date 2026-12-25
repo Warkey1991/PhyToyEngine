@@ -202,6 +202,33 @@ class GalaxyBillingSessionTest {
     @Test fun alreadyOwnedPaymentReconcilesInsteadOfChargingAgain() {
         val f = Fixture(); f.buy(); f.store.owned = listOf(receipt()); f.store.payment!!(GalaxyReply(GalaxyPayment.AlreadyOwned))
         assertTrue(f.session.state.allCamerasUnlocked); assertEquals(1, f.store.paidIds.size)
+        assertTrue(f.events.none { it is BillingEvent.PurchaseCompleted })
+    }
+    @Test fun verifyNetworkFailureAfterAcknowledgeEmitsNetworkErrorInsteadOfAckFailure() {
+        val f = Fixture(); f.buy(); f.store.ackSetsClaim = false
+        val origAck = f.store.ackSuccess
+        assertTrue(origAck)
+        val events = mutableListOf<BillingEvent>()
+        var failSecondVerify = false
+        var verifyCalls = 0
+        val session = GalaxyBillingSession(true, f.store, f.cache, { receipt ->
+            verifyCalls++
+            if (verifyCalls >= 2 && failSecondVerify) throw IOException("verify timeout")
+            GalaxyReceiptClaims("app", receipt.itemId, receipt.paymentId, "order", "Item", "success", "PRODUCTION", "N", "N")
+        }, f.clock, {}, { events += it })
+        session.start(); session.resume(); session.purchase(all)
+        failSecondVerify = true
+        f.store.payment!!(GalaxyReply(GalaxyPayment.Paid(receipt())))
+        assertFalse(session.state.allCamerasUnlocked)
+        assertEquals(BillingError.NETWORK, events.filterIsInstance<BillingEvent.Error>().last().reason)
+    }
+    @Test fun productErrorClearsStaleFormattedPrice() {
+        val f = Fixture(); f.ready()
+        assertEquals("€19,99", f.session.state.products.getValue(all).formattedPrice)
+        f.store.productError = BillingError.NETWORK
+        f.session.resume()
+        assertNull(f.session.state.products.getValue(all).formattedPrice)
+        assertFalse(f.session.state.products.getValue(all).eligible)
     }
     @Test fun unavailableLifetimeDoesNotPreventASinglePurchase() {
         val f = Fixture(); f.store.catalog = f.store.catalog.filter { it.productId != all }; f.ready()
