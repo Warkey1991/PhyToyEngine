@@ -25,7 +25,7 @@ import java.util.concurrent.Executors
  */
 internal class PlayBillingController(
     context: Context,
-    private val verifier: PlayPurchaseVerifier = RsaPlayPurchaseVerifier(BuildConfig.PLAY_BILLING_PUBLIC_KEY),
+    private val verifier: PlayPurchaseVerifier = defaultPlayPurchaseVerifier(BuildConfig.PLAY_BILLING_PUBLIC_KEY),
     var onStateChanged: (BillingSnapshot) -> Unit = {},
     var onEvent: (BillingEvent) -> Unit = {},
 ) : CameraBillingController {

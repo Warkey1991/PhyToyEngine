@@ -60,4 +60,24 @@ class PlayPurchaseVerifierTest {
         assertFalse(verifier.verify(proof()))
         assertNotEquals(RsaPlayPurchaseVerifier(publicKey).cacheIdentity, verifier.cacheIdentity)
     }
+
+    @Test fun blankPublicKeyUsesClientTrustVerifierByDefault() {
+        val verifier = defaultPlayPurchaseVerifier("")
+        assertTrue(verifier.configured)
+        assertTrue(verifier.cacheIdentity.isNotBlank())
+        assertNotEquals(RsaPlayPurchaseVerifier(publicKey).cacheIdentity, verifier.cacheIdentity)
+        assertTrue(verifier.verify(SignedPlayPurchase(body, "")))
+        assertTrue(verifier.verifyCached(proof()))
+        assertFalse(verifier.verify(SignedPlayPurchase("", "")))
+        assertFalse(verifier.verify(SignedPlayPurchase("not-json", "")))
+    }
+
+    @Test fun nonBlankPublicKeyUsesRsaVerifier() {
+        val verifier = defaultPlayPurchaseVerifier(publicKey)
+        assertTrue(verifier is RsaPlayPurchaseVerifier)
+        assertTrue(verifier.configured)
+        assertTrue(verifier.verify(proof()))
+        assertFalse(verifier.verify(SignedPlayPurchase(body, "")))
+        assertFalse(defaultPlayPurchaseVerifier("malformed-key").configured)
+    }
 }

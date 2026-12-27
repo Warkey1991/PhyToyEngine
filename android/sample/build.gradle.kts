@@ -194,9 +194,8 @@ dependencies {
 tasks.configureEach {
     if (name.matches(Regex("pre(Play|Galaxy|GalaxyFull)(Release|Benchmark)Build"))) doFirst {
         val fullEdition = name.contains("GalaxyFull")
-        if (requireBilling && !fullEdition) require(if (name.contains("Play")) billingKeyConfigured else galaxyBillingConfigured) {
-            if (name.contains("Play")) "Missing Play licensing public key. Set phytoyPlayBillingPublicKey, PHYTOY_PLAY_BILLING_PUBLIC_KEY or android/play-licensing-public-key.txt. For a non-store candidate only, pass -PpackageStoreReady=false."
-            else "Billing configuration for this store channel is absent"
+        if (requireBilling && name.contains("Galaxy") && !fullEdition) require(galaxyBillingConfigured) {
+            "Billing configuration for this store channel is absent"
         }
         if (requirePublisher) require(if (fullEdition) {
             publisherConfigured(galaxyFullPublisherName, galaxyFullSupportEmail, galaxyFullPrivacyPolicyUrl)

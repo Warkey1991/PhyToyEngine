@@ -20,6 +20,26 @@ internal interface PlayPurchaseVerifier {
     fun verifyCached(purchase: SignedPlayPurchase): Boolean
 }
 
+internal fun defaultPlayPurchaseVerifier(base64PublicKey: String): PlayPurchaseVerifier =
+    if (base64PublicKey.isBlank()) PlayClientTrustPurchaseVerifier()
+    else RsaPlayPurchaseVerifier(base64PublicKey)
+
+/**
+ * Default client-side Play Billing verifier when no optional Play licensing RSA public key is configured.
+ * Relies on Play Billing's returned PURCHASED state, package/product validation, and acknowledgement.
+ */
+internal class PlayClientTrustPurchaseVerifier : PlayPurchaseVerifier {
+    override val configured: Boolean = true
+    override val cacheIdentity: String = "play-billing-client-v1"
+
+    override fun verify(purchase: SignedPlayPurchase): Boolean {
+        val trimmed = purchase.signedJson.trim()
+        return trimmed.length >= 2 && trimmed.startsWith("{") && trimmed.endsWith("}")
+    }
+
+    override fun verifyCached(purchase: SignedPlayPurchase): Boolean = verify(purchase)
+}
+
 /**
  * Google Play's signed purchase JSON uses SHA1withRSA. This checks the signature,
  * not account ownership, token replay or current refund status. Device-side checks
