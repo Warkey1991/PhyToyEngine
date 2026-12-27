@@ -33,13 +33,26 @@ internal class PhotoStore(private val context: Context) {
         val height: Int,
         val styleName: String,
         val styleCode: String,
-    )
+        val trial: Boolean = false,
+        val original: SavedPhoto? = null,
+    ) {
+        val isOriginal get() = displayName.endsWith("_ORIG.jpg", ignoreCase = true)
+        val style get() = if (isOriginal) null else CameraStyle.entries.singleOrNull { it.shortCode == styleCode }
+
+        fun afterDeletion(deleted: Uri): SavedPhoto? = when (deleted) {
+            uri -> original
+            original?.uri -> copy(original = null)
+            else -> this
+        }
+    }
 
     data class SaveResult(
         val photo: SavedPhoto,
         val thumbnail: Bitmap,
         val review: Bitmap,
-    )
+    ) {
+        val originalSaved get() = photo.original != null
+    }
 
     sealed class DeleteResult {
         data object Deleted : DeleteResult()
@@ -61,6 +74,7 @@ internal class PhotoStore(private val context: Context) {
         lightLeakEnabled: Boolean = false,
         brandName: String = RetroFinishingRenderer.resolveBrandWordmark(BuildConfig.PHOTO_SOFTWARE_NAME),
         isoLabel: String = "ISO 200",
+        trial: Boolean = false,
     ): SaveResult {
         val allocated = mutableListOf<Bitmap>()
         fun own(bitmap: Bitmap): Bitmap = bitmap.also { allocated.add(it) }
@@ -136,14 +150,21 @@ internal class PhotoStore(private val context: Context) {
             val uri = checkNotNull(
                 resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
             ) { "MediaStore rejected the new photo" }
+            val tempJpeg = File.createTempFile("pt_save_", ".jpg", context.cacheDir)
             try {
-                resolver.openOutputStream(uri, "w").use { stream ->
-                    checkNotNull(stream) { "Unable to open the new photo" }
+                tempJpeg.outputStream().use { stream ->
                     check(bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, stream)) {
                         "JPEG encoder failed"
                     }
                 }
-                writeExif(uri, metadata)
+                // Write EXIF on a regular POSIX temp file before copying into MediaStore so OEM
+                // providers that reject "rw" FDs on content:// URIs never corrupt or delete photos.
+                runCatching { writeExifToFile(tempJpeg, metadata) }
+                    .onFailure { Log.w(LOG_TAG, "Non-fatal EXIF write skipped", it) }
+                resolver.openOutputStream(uri, "w").use { stream ->
+                    checkNotNull(stream) { "Unable to open the new photo" }
+                    tempJpeg.inputStream().use { input -> input.copyTo(stream) }
+                }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     check(resolver.update(
                         uri,
@@ -159,6 +180,7 @@ internal class PhotoStore(private val context: Context) {
                     height = bitmap.height,
                     styleName = metadata.styleName,
                     styleCode = metadata.styleCode,
+                    trial = trial,
                 )
                 preferences.edit()
                     .putString(LAST_PHOTO_URI, uri.toString())
@@ -169,7 +191,7 @@ internal class PhotoStore(private val context: Context) {
                     .putString(LAST_PHOTO_STYLE_CODE, saved.styleCode)
                     .apply()
                 // Save the unprocessed original only after the primary photo and EXIF are safely published.
-                frame.originalArgb8888?.let { originalPixels ->
+                val original = frame.originalArgb8888?.let { originalPixels ->
                     runCatching {
                         val origFrame = PhyToyCameraSession.CapturedFrame(
                             width = frame.width,
@@ -187,22 +209,24 @@ internal class PhotoStore(private val context: Context) {
                         try {
                             saveExtraJpeg(
                                 origFinal,
-                                "PT_${FILE_STAMP.format(capturedAt)}_ORIG.jpg",
+                                name.removeSuffix(".jpg") + "_ORIG.jpg",
                                 metadata.capturedAtMillis,
                             )
                         } finally {
                             origFinal.recycle()
                         }
-                    }.onFailure { Log.w(LOG_TAG, "Keep-original save skipped", it) }
+                    }.onFailure { Log.w(LOG_TAG, "Keep-original save skipped", it) }.getOrNull()
                 }
                 retainedReview = review
                 retainedThumbnail = thumbnail
-                return SaveResult(saved, thumbnail, review)
+                return SaveResult(saved.copy(original = original), thumbnail, review)
             } catch (exception: Throwable) {
                 // Keep the actual encoding/storage failure if cleanup also fails.
                 runCatching { resolver.delete(uri, null, null) }
                     .exceptionOrNull()?.let(exception::addSuppressed)
                 throw exception
+            } finally {
+                tempJpeg.delete()
             }
         } finally {
             allocated.forEach { bitmap ->
@@ -213,7 +237,7 @@ internal class PhotoStore(private val context: Context) {
         }
     }
 
-    private fun saveExtraJpeg(bitmap: Bitmap, displayName: String, capturedAtMillis: Long) {
+    private fun saveExtraJpeg(bitmap: Bitmap, displayName: String, capturedAtMillis: Long): SavedPhoto {
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
             put(MediaStore.Images.Media.MIME_TYPE, JPEG_MIME_TYPE)
@@ -235,16 +259,16 @@ internal class PhotoStore(private val context: Context) {
         val uri = checkNotNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)) {
             "MediaStore rejected the original photo"
         }
+        val tempOrig = File.createTempFile("pt_orig_", ".jpg", context.cacheDir)
         try {
-            resolver.openOutputStream(uri, "w").use { stream ->
-                checkNotNull(stream) { "Unable to open the original photo output" }
+            tempOrig.outputStream().use { stream ->
                 check(bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, stream)) {
                     "Original JPEG encoder failed"
                 }
             }
             val dateTime = EXIF_STAMP.format(Date(capturedAtMillis))
-            resolver.openFileDescriptor(uri, "rw")?.use { descriptor ->
-                ExifInterface(descriptor.fileDescriptor).apply {
+            runCatching {
+                ExifInterface(tempOrig.absolutePath).apply {
                     setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
                     setAttribute(ExifInterface.TAG_DATETIME, dateTime)
                     setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, dateTime)
@@ -253,6 +277,10 @@ internal class PhotoStore(private val context: Context) {
                     setAttribute(ExifInterface.TAG_IMAGE_LENGTH, bitmap.height.toString())
                     saveAttributes()
                 }
+            }.onFailure { Log.w(LOG_TAG, "Non-fatal original EXIF write skipped", it) }
+            resolver.openOutputStream(uri, "w").use { stream ->
+                checkNotNull(stream) { "Unable to open the original photo output" }
+                tempOrig.inputStream().use { input -> input.copyTo(stream) }
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 check(resolver.update(
@@ -262,66 +290,59 @@ internal class PhotoStore(private val context: Context) {
                     null,
                 ) == 1) { "Unable to publish the original photo" }
             }
+            return SavedPhoto(uri, displayName, bitmap.width, bitmap.height, "PHYTOY", "PT")
         } catch (error: Throwable) {
             runCatching { resolver.delete(uri, null, null) }
             throw error
+        } finally {
+            tempOrig.delete()
         }
     }
 
-    private fun writeExif(uri: Uri, metadata: CaptureMetadata) {
+    private fun writeExifToFile(file: File, metadata: CaptureMetadata) {
         val dateTime = EXIF_STAMP.format(Date(metadata.capturedAtMillis))
-        resolver.openFileDescriptor(uri, "rw").use { descriptor ->
-            checkNotNull(descriptor) { "Unable to reopen the new photo for EXIF" }
-            ExifInterface(descriptor.fileDescriptor).apply {
-                setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
-                setAttribute(ExifInterface.TAG_DATETIME, dateTime)
-                setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, dateTime)
-                setAttribute(ExifInterface.TAG_DATETIME_DIGITIZED, dateTime)
-                metadata.iso?.let {
-                    setAttribute(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY, it.toString())
-                }
-                metadata.exposureTimeNanos?.let {
-                    setAttribute(
-                        ExifInterface.TAG_EXPOSURE_TIME,
-                        String.format(Locale.US, "%.9f", it / 1_000_000_000.0),
-                    )
-                }
-                metadata.focalLengthMillimeters?.let {
-                    setAttribute(
-                        ExifInterface.TAG_FOCAL_LENGTH,
-                        "${(it * EXIF_RATIONAL_SCALE).roundToInt()}/$EXIF_RATIONAL_SCALE",
-                    )
-                }
-                setAttribute(
-                    ExifInterface.TAG_EXPOSURE_BIAS_VALUE,
-                    "${(metadata.exposureCompensation * EXIF_RATIONAL_SCALE).roundToInt()}/" +
-                        EXIF_RATIONAL_SCALE,
-                )
-                setAttribute(
-                    ExifInterface.TAG_SOFTWARE,
-                    "${BuildConfig.PHOTO_SOFTWARE_NAME} / ${metadata.styleCode} ${metadata.styleVersion}",
-                )
-                setAttribute(
-                    ExifInterface.TAG_IMAGE_DESCRIPTION,
-                    "${BuildConfig.PHOTO_SOFTWARE_NAME} ${metadata.styleCode} ${metadata.styleVersion}",
-                )
-                setAttribute(
-                    ExifInterface.TAG_USER_COMMENT,
-                    "Lens=${metadata.lensFacing}; Style=${metadata.styleCode}; " +
-                        "StyleVersion=${metadata.styleVersion}; " +
-                        "Zoom=${String.format(Locale.US, "%.2f", metadata.zoomRatio)}x; " +
-                        "EV=${String.format(Locale.US, "%+.2f", metadata.exposureCompensation)}; " +
-                        "Flash=${metadata.flashMode}",
-                )
-                saveAttributes()
+        ExifInterface(file.absolutePath).apply {
+            setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
+            setAttribute(ExifInterface.TAG_DATETIME, dateTime)
+            setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, dateTime)
+            setAttribute(ExifInterface.TAG_DATETIME_DIGITIZED, dateTime)
+            metadata.iso?.let {
+                setAttribute(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY, it.toString())
             }
-        }
-        resolver.openFileDescriptor(uri, "r").use { descriptor ->
-            checkNotNull(descriptor) { "Unable to verify the new photo EXIF" }
-            val verified = ExifInterface(descriptor.fileDescriptor)
-            check(verified.getAttribute(ExifInterface.TAG_SOFTWARE)?.contains(
-                metadata.styleVersion
-            ) == true) { "PhyToy style EXIF verification failed" }
+            metadata.exposureTimeNanos?.let {
+                setAttribute(
+                    ExifInterface.TAG_EXPOSURE_TIME,
+                    String.format(Locale.US, "%.9f", it / 1_000_000_000.0),
+                )
+            }
+            metadata.focalLengthMillimeters?.let {
+                setAttribute(
+                    ExifInterface.TAG_FOCAL_LENGTH,
+                    "${(it * EXIF_RATIONAL_SCALE).roundToInt()}/$EXIF_RATIONAL_SCALE",
+                )
+            }
+            setAttribute(
+                ExifInterface.TAG_EXPOSURE_BIAS_VALUE,
+                "${(metadata.exposureCompensation * EXIF_RATIONAL_SCALE).roundToInt()}/" +
+                    EXIF_RATIONAL_SCALE,
+            )
+            setAttribute(
+                ExifInterface.TAG_SOFTWARE,
+                "${BuildConfig.PHOTO_SOFTWARE_NAME} / ${metadata.styleCode} ${metadata.styleVersion}",
+            )
+            setAttribute(
+                ExifInterface.TAG_IMAGE_DESCRIPTION,
+                "${BuildConfig.PHOTO_SOFTWARE_NAME} ${metadata.styleCode} ${metadata.styleVersion}",
+            )
+            setAttribute(
+                ExifInterface.TAG_USER_COMMENT,
+                "Lens=${metadata.lensFacing}; Style=${metadata.styleCode}; " +
+                    "StyleVersion=${metadata.styleVersion}; " +
+                    "Zoom=${String.format(Locale.US, "%.2f", metadata.zoomRatio)}x; " +
+                    "EV=${String.format(Locale.US, "%+.2f", metadata.exposureCompensation)}; " +
+                    "Flash=${metadata.flashMode}",
+            )
+            saveAttributes()
         }
         Log.i(
             LOG_TAG,

@@ -27,7 +27,7 @@
     <string name="settings_haptics_hint">操作相机按钮时轻微振动，遵循 Android 系统设置。</string>
     <string name="settings_review">拍后回看</string>
     <string name="settings_review_hint">保存后打开照片。关闭可继续拍摄，仍可轻点缩略图回看。</string>
-    <string name="settings_about">关于 ToviCam</string>
+    <string name="settings_about">关于 Tovi Camera</string>
     <string name="settings_about_hint">查看相机使用指南与应用信息。</string>
     <string name="settings_about_short">相机指南与应用信息</string>
     <string name="settings_privacy">隐私政策</string>

@@ -29,6 +29,7 @@ public:
 
     [[nodiscard]] bool available() const noexcept;
     [[nodiscard]] bool ahardware_buffer_input_available() const noexcept;
+    [[nodiscard]] uint64_t max_frame_pixels() const noexcept;
     [[nodiscard]] VulkanRuntimeStats stats() const noexcept;
     void set_output_window(::ANativeWindow* window, uint32_t rotation_degrees);
     void forget_ahardware_buffer(::AHardwareBuffer* buffer) noexcept;

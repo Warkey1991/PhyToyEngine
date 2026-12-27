@@ -1,8 +1,8 @@
 # Galaxy Store camera purchases
 
-Package: `com.ycolor.team.phytoy.camera.android.galaxyapp`. Version 0.17.8 / 26, Samsung IAP 6.5.2. Purchases in the Play edition do not transfer.
+Package: `com.ycolor.team.phytoy.camera.android.galaxyapp`. Version 0.19.1 / 44, Samsung IAP 6.5.2. Purchases in the Play edition do not transfer.
 
-The implementation supports five permanent **Item** products. DH 2++ color and mono remain free.
+The implementation supports five permanent **Item** products. DH 2++ Color, DH 2++ Mono, AGFA 505 and PIENI 8 are free. CCD 2003 and CLASSIC NC have unlimited capture with Lifetime Pro only. Pro cameras and effects share three photo saves and two video saves. Each successful export consumes at most one trial.
 
 Seller Portal English titles and descriptions are maintained in [IAP_PRODUCT_REFERENCE.csv](IAP_PRODUCT_REFERENCE.csv), in the `english_name` and `english_description` columns. Use the exact `product_id` for the product number. These copy fields fit the screenshot's 130-character title and 1,000-character description limits.
 
@@ -12,7 +12,7 @@ Seller Portal English titles and descriptions are maintained in [IAP_PRODUCT_REF
 | `camera_plastic_82` | $5.99 | PLASTIC 82 only |
 | `camera_street_84` | $5.99 | STREET 84 only |
 | `camera_fisheye_05` | $5.99 | FISHEYE 05 only |
-| `camera_all_lifetime` | $19.99 | All current and future cameras in this app |
+| `camera_all_lifetime` | $19.99 | All current and future cameras, unlimited frames, light leaks, 8mm conversions and optional extra original JPEGs |
 
 Seller Portal controls regional prices and activation. The application uses exact localized store prices and does not substitute a dollar amount. Samsung retired creation of the old non-consumable product type; register permanent Item purchases and acknowledge them, never consume them.
 

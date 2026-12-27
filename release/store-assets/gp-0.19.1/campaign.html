@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Tovi Camera · Google Play · 0.19.1</title>
+<style>
+* { box-sizing: border-box }
+body { margin: 0; background: #ddd; font-family: "Helvetica Neue", Arial, sans-serif }
+section { width: 1080px; height: 1920px; position: relative; overflow: hidden; background: var(--paper); color: #191918 }
+.sun { --paper: #ffcd38 }
+.ivory { --paper: #fff5da }
+.phone { color:#141418; --top:284px }
+.phone h1 {
+  margin:0; height:calc(var(--top) - 24px); display:grid; place-items:center;
+  font:700 131px/1 "Helvetica Neue",Arial,sans-serif; letter-spacing:-.05em; white-space:nowrap;
+}
+.phone figure {
+  position:absolute; margin:0; width:920px; left:50%; transform:translateX(-50%); top:var(--top);
+  background:#0b0b0d; padding:8px; border-radius:58px;
+}
+/* Echo the shutter of camera-master.svg without covering any native controls. */
+.phone figure::before {
+  content:""; position:absolute; left:100px; top:-27px; width:112px; height:27px;
+  background:#f03923; border-radius:14px 14px 0 0;
+}
+.phone figure img { width:100%; height:auto; border-radius:50px; display:block }
+.phone .print img { aspect-ratio:1080/1874; object-fit:cover; object-position:78% center }
+em { font-family: Georgia, "Times New Roman", serif; font-weight: normal; font-size: 1.025em; letter-spacing: -.066em }
+#feature {
+  width:1024px; height:500px; color:#171718;
+  background:radial-gradient(ellipse at 55% 24%, #ffdc6b, #ffcd38 66%, #f9bf2d 115%);
+}
+.wordmark {
+  position:absolute; top:102px; left:89px; font:700 186px/.94 "Helvetica Neue",Arial,sans-serif;
+  letter-spacing:-.032em;
+}
+.wordmark em { display:block; font-size:100px; line-height:1.03; margin-left:5px; letter-spacing:-.06em }
+.camera {
+  position:absolute; width:432px; left:716px; top:250px; transform:translate(-50%,-50%);
+  filter:drop-shadow(0 9px 8px #60320a24);
+}
+</style>
+<body>
+<section class="phone sun">
+ <h1><span data-check>Retro digicam</span></h1>
+ <figure><img src="art/hero.png" alt="CCD 2003"></figure>
+</section>
+<section class="phone ivory">
+ <h1><span data-check>10 cameras</span></h1>
+ <figure><img src="art/city.png" alt="DIGITAL 01"></figure>
+</section>
+<section class="phone ivory">
+ <h1><span data-check>Film effects</span></h1>
+ <figure><img src="art/darkroom.png" alt="Film frames and light leaks"></figure>
+</section>
+<section class="phone sun">
+ <h1><span data-check>Fisheye lens</span></h1>
+ <figure><img src="art/wide.png" alt="FISHEYE 05"></figure>
+</section>
+<section class="phone ivory">
+ <h1><span data-check>Date stamps</span></h1>
+ <figure class="print"><img src="art/street.png" alt="Street at night with orange date stamp"></figure>
+</section>
+<section class="phone sun">
+ <h1><span data-check>8mm video</span></h1>
+ <figure><img src="art/video.png" alt="Recording 8mm video"></figure>
+</section>
+<section class="phone ivory">
+ <h1><span data-check>Import media</span></h1>
+ <figure><img src="art/import.png" alt="Photo and video import options"></figure>
+</section>
+<section class="phone sun">
+ <h1><span data-check>Instant frames</span></h1>
+ <figure><img src="art/review.png" alt="Instant frame in photo review"></figure>
+</section>
+<section id="feature" class="sun">
+ <div data-check class="wordmark" aria-label="Tovi Camera">Tovi<em>Camera</em></div>
+ <img class="camera" src="../../../android/market/tovi/camera-master.svg" alt="Black camera with a T cutout, red shutter and ivory lens ring">
+</section>
+</body>
+</html>

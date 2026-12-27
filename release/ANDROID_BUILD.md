@@ -1,6 +1,6 @@
-# Android 0.17 build and release
+# Android build and release
 
-Version **0.18.1 / 33**, API 26+, arm64-v8a/armeabi-v7a/x86_64, Vulkan with CPU fallback, compile/target SDK 37. Use JDK 21, platform android-37.0, build-tools 36.0.0, NDK 28.2.13676358, CMake 3.22.1, Gradle 9.5.0, AGP 9.3.1. Configure ANDROID_SDK_ROOT or ignored android/local.properties. Samsung IAP is declared as `com.samsung.developer:iap:6.5.2`; dependency repositories are Google and Maven Central in android/settings.gradle.kts.
+Version **0.19.1 / 44**, API 26+, arm64-v8a/armeabi-v7a/x86_64, Vulkan with CPU fallback, compile/target SDK 37. Use JDK 21, platform android-37.0, build-tools 36.0.0, NDK 28.2.13676358, CMake 3.22.1, Gradle 9.5.0, AGP 9.3.1. Configure ANDROID_SDK_ROOT or ignored android/local.properties. Samsung IAP is declared as `com.samsung.developer:iap:6.5.2`; dependency repositories are Google and Maven Central in android/settings.gradle.kts.
 
 The app namespace and Kotlin source package are `com.team.phytoy.camera`, with launcher Activity `com.team.phytoy.camera.MainActivity`. Store application IDs remain the permanent channel IDs below. The SDK package and native JNI bindings remain `com.phytoy.engine`.
 
@@ -35,8 +35,8 @@ Properties override environment variables. Published IDs remain permanent; updat
 | --- | --- | --- |
 | phytoyApplicationId | PHYTOY_APPLICATION_ID | com.ycolor.team.phytoy.camera.android.gpapp |
 | phytoyGalaxyApplicationId | PHYTOY_GALAXY_APPLICATION_ID | com.ycolor.team.phytoy.camera.android.galaxyapp |
-| phytoyVersionCode | PHYTOY_VERSION_CODE | 33 |
-| phytoyVersionName | PHYTOY_VERSION_NAME | 0.18.1 |
+| phytoyVersionCode | PHYTOY_VERSION_CODE | 44 |
+| phytoyVersionName | PHYTOY_VERSION_NAME | 0.19.1 |
 | phytoyPlayBillingPublicKey | PHYTOY_PLAY_BILLING_PUBLIC_KEY | empty |
 | phytoyGalaxyBillingConfigured | PHYTOY_GALAXY_BILLING_CONFIGURED | false |
 | phytoyPublisherName | PHYTOY_PUBLISHER_NAME | empty |
@@ -63,11 +63,11 @@ android/gradlew -p android --no-configuration-cache packageGalaxyFull \
 
 # Specify the next unused version code; retain or update the version name.
 android/gradlew -p android --no-configuration-cache packageAll \
-  -PphytoyVersionCode=34 -PphytoyVersionName=0.18.1
+  -PphytoyVersionCode=44 -PphytoyVersionName=0.19.1
 
 # Enforce this project's billing and publisher configuration before packaging.
 android/gradlew -p android --no-configuration-cache packagePlay \
-  -PphytoyVersionCode=34 -PpackageStoreReady=true
+  -PphytoyVersionCode=44 -PpackageStoreReady=true
 
 # Check the existing shared signing key without building.
 android/gradlew -p android --no-configuration-cache checkReleaseSigning

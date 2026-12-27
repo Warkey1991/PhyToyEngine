@@ -50,11 +50,12 @@ internal class CameraPurchaseOverlay(
     private val onPurchase: (String) -> Unit,
     private val onRestore: () -> Unit,
     private val onRetry: () -> Unit,
-    private val isStyleUnlocked: (CameraStyle) -> Boolean = {
-        it == CameraStyle.HARINEZUMI_2PP || it == CameraStyle.HARINEZUMI_2PP_MONO
-    },
     private val onSelectStyle: ((CameraStyle) -> Unit)? = null,
 ) : FrameLayout(activity) {
+    var source = PurchaseSource.CAMERA
+        private set
+    private val cameraAction get() = source == PurchaseSource.CAMERA || source == PurchaseSource.RECORDING
+    private val trials = ProTrialStore(activity.applicationContext)
     private val page = FrameLayout(activity)
     private val topBar = PageTopBar(activity)
     private val content = LinearLayout(activity)
@@ -62,15 +63,9 @@ internal class CameraPurchaseOverlay(
     private val body = LinearLayout(activity)
     private val hero = FrameLayout(activity)
     private val cameraArt = CameraArtworkView(activity)
-    private val heroShade = View(activity)
     private val heroCopy = LinearLayout(activity)
     private val name = label(30f, ToviTheme.TEXT)
-    private val positioningBadge = TextView(activity)
-    private val bestForScroll = HorizontalScrollView(activity)
-    private val bestForRow = LinearLayout(activity)
-    private val series = label(10f, ToviTheme.MUTED)
     private val features = label(12f, ToviTheme.TEXT)
-    private val description = label(13f, ToviTheme.MUTED)
     private val sampleWallContainer = LinearLayout(activity)
     private val sampleWallHeader = label(12f, ToviTheme.PRIMARY)
     private val sampleWallRow = LinearLayout(activity)
@@ -81,17 +76,22 @@ internal class CameraPurchaseOverlay(
     }
     @Volatile private var released = false
     private val sampleWallLock = Any()
-    private val sampleWallCache = linkedMapOf<CameraStyle, List<Bitmap>>()
+    private data class SampleKey(val style: CameraStyle, val frame: RetroFrameMode, val leak: Boolean)
+    private var activeKey: SampleKey? = null
+    private val sampleWallCache = linkedMapOf<SampleKey, List<Bitmap>>()
     private var sampleWallOriginals: List<Bitmap>? = null
-    private var sampleWallRequestId = 0L
+    @Volatile private var sampleWallRequestId = 0L
     private val sampleLightbox = FrameLayout(activity)
     private val sampleLightboxImage = ImageView(activity)
     private val sampleLightboxBadge = TextView(activity)
+    private val sampleLightboxTabs = LinearLayout(activity)
     private val sampleLightboxHint = TextView(activity)
+    private var sampleShimmerAnimator: android.animation.ValueAnimator? = null
+    private var lightboxIndex = 0
+    private var lightboxSceneTags: List<String> = emptyList()
     private var lightboxDeveloped: Bitmap? = null
     private var lightboxOriginal: Bitmap? = null
     private var lightboxStyleLabel: String = ""
-    private val trustBanner = TextView(activity)
     private val proBenefitsCard = LinearLayout(activity)
     private val styleRail = HorizontalScrollView(activity)
     private val styleCards = linkedMapOf<CameraStyle, StyleCard>()
@@ -113,8 +113,6 @@ internal class CameraPurchaseOverlay(
     private val price = label(15f, ToviTheme.TEXT)
     private val status = label(13f, ToviTheme.MUTED)
     private val loading = ProgressBar(activity)
-    private val previewHint = label(12f, ToviTheme.MUTED)
-    private val details = label(12f, ToviTheme.MUTED)
     private val buy = action(R.id.purchase_buy, true)
     private val preview = action(R.id.purchase_preview, false)
     private val restore = action(R.id.purchase_restore, false)
@@ -162,56 +160,26 @@ internal class CameraPurchaseOverlay(
         cameraArt.id = R.id.purchase_hero_artwork
         cameraArt.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         hero.addView(cameraArt)
-        heroShade.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        hero.addView(heroShade, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         heroCopy.orientation = LinearLayout.VERTICAL
         heroCopy.id = R.id.purchase_hero_copy
         name.apply {
             typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
             if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
         }
-        series.apply { setText(R.string.design_purchase_series); letterSpacing = .16f }
-        positioningBadge.apply {
-            textSize = 10.5f
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            setTextColor(ToviTheme.PRIMARY)
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            includeFontPadding = false
-            setPadding(dp(8), dp(4), dp(8), dp(4))
-            background = GradientDrawable().apply {
-                setColor(0x26FFC629)
-                cornerRadius = dp(999).toFloat()
-                setStroke(1, 0x66FFC629)
-            }
-        }
-        bestForRow.apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        bestForScroll.apply {
-            isHorizontalScrollBarEnabled = false
-            overScrollMode = OVER_SCROLL_NEVER
-            addView(bestForRow, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
-        }
         heroCopy.addView(name, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        heroCopy.addView(positioningBadge, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
-        heroCopy.addView(series, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
         heroCopy.addView(features, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
-        heroCopy.addView(bestForScroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
-        heroCopy.addView(description, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
         hero.addView(heroCopy)
         add(hero, 0)
         // Live physical-engine 3-scene Sample Wall right under the hero (replaces redundant static film box)
         sampleWallContainer.orientation = LinearLayout.VERTICAL
         sampleWallHeader.apply {
-            text = ToviStrings.sampleWallHeader()
+            text = activity.getString(R.string.sample_hint)
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             letterSpacing = 0.03f
         }
         sampleWallContainer.addView(sampleWallHeader, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         sampleWallRow.orientation = LinearLayout.HORIZONTAL
-        val sceneTags = ToviStrings.sceneTags()
+        val sceneTags = activity.getString(R.string.scene_labels).split("|")
         sampleWallImages.forEachIndexed { index, imageView ->
             val card = FrameLayout(activity).apply {
                 background = ToviTheme.card(activity, 12, 0xFF0A0A0C.toInt())
@@ -266,7 +234,7 @@ internal class CameraPurchaseOverlay(
         sampleWallContainer.addView(sampleWallRow, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(6)
         })
-        add(sampleWallContainer, 10)
+
         // Above-the-fold conversion stack: Trust Banner + Pro Benefits + Pricing Plans BEFORE style rail!
         val priceRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         price.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -278,20 +246,6 @@ internal class CameraPurchaseOverlay(
         }
         priceRow.addView(loading, LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginStart = dp(8) })
         plans.orientation = LinearLayout.VERTICAL
-        trustBanner.apply {
-            text = ToviStrings.proTrustBanner()
-            textSize = 11f
-            setTextColor(ToviTheme.PRIMARY)
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            gravity = Gravity.CENTER
-            setPadding(dp(10), dp(7), dp(10), dp(7))
-            background = GradientDrawable().apply {
-                setColor(0x18FFC629)
-                cornerRadius = dp(10).toFloat()
-                setStroke(1, 0x44FFC629)
-            }
-        }
-        add(trustBanner, 10)
         trialStatusPill.apply {
             textSize = 11f
             setTextColor(0xFFE8EAEE.toInt())
@@ -303,14 +257,19 @@ internal class CameraPurchaseOverlay(
             }
             visibility = GONE
         }
-        add(trialStatusPill, 6)
+
         plans.addView(allPlan, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         plans.addView(singlePlan, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
         allPlan.setOnClickListener { selectProduct(StyleProducts.ALL_CAMERAS_PRODUCT_ID) }
         singlePlan.setOnClickListener { currentStyle?.let { StyleProducts.productIds[it] }?.let(::selectProduct) }
-        add(plans, 8)
+        // Show the live physical-engine 3-scene Sample Wall BEFORE pricing plans so visual proof drives conversion.
+        add(sampleWallContainer, 10)
+        add(plans, 10)
         upgradeNotice.setText(R.string.purchase_upgrade_no_credit)
         add(upgradeNotice, 6)
+        status.accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
+        add(status, 6)
+        add(trialStatusPill, 6)
         proBenefitsCard.apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(13), dp(11), dp(13), dp(11))
@@ -320,14 +279,14 @@ internal class CameraPurchaseOverlay(
                 setStroke(1, 0x38FFC629)
             }
             addView(TextView(activity).apply {
-                text = ToviStrings.proBenefitsHeading()
+                text = activity.getString(R.string.purchase_all_title)
                 textSize = 11f
                 letterSpacing = 0.08f
                 setTextColor(ToviTheme.PRIMARY)
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 includeFontPadding = false
             })
-            ToviStrings.proBenefitsBullets().forEach { line ->
+            activity.getString(R.string.bundle_includes).split("|").forEach { line ->
                 addView(TextView(activity).apply {
                     text = line
                     textSize = 11.5f
@@ -341,15 +300,13 @@ internal class CameraPurchaseOverlay(
         }
         add(proBenefitsCard, 10)
         add(priceRow, 10)
-        status.accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
-        add(status, 6)
         // Secondary camera exploration rail below plans
         styleRail.apply { isHorizontalScrollBarEnabled = false; overScrollMode = OVER_SCROLL_NEVER; clipToPadding = false }
         val cards = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
         CameraStyle.entries.forEach { style ->
             val card = StyleCard(activity, style)
             card.setOnClickListener {
-                if (currentStyle == style || lastUi.billing.busy) return@setOnClickListener
+                if ((currentStyle == style && source == PurchaseSource.CAMERA) || lastUi.billing.busy) return@setOnClickListener
                 if (onSelectStyle != null) onSelectStyle.invoke(style)
                 else { dismiss(); onPreview(style) }
             }
@@ -358,8 +315,6 @@ internal class CameraPurchaseOverlay(
         }
         styleRail.addView(cards, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         add(styleRail, 12)
-        previewHint.setText(R.string.purchase_preview_hint)
-        add(previewHint, 10)
         auxiliaryActions.orientation = LinearLayout.HORIZONTAL
         auxiliaryActions.addView(preview)
         restore.apply {
@@ -371,19 +326,9 @@ internal class CameraPurchaseOverlay(
         add(auxiliaryActions, 12)
         retry.apply { setText(R.string.purchase_retry); setOnClickListener { onRetry() } }
         add(retry, 8)
-        compare.setOnClickListener { setComparisonExpanded(!comparisonExpanded) }
-        add(compare, 16)
-        comparison.orientation = LinearLayout.VERTICAL
-        samples.orientation = LinearLayout.HORIZONTAL
-        samples.addView(sourceCard)
-        samples.addView(styleCard)
-        comparison.addView(samples, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        comparison.addView(comparisonCaption, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
-        add(comparison, 10)
-        sourceSample.contentDescription = activity.getString(R.string.purchase_sample_source)
-        setComparisonExpanded(false)
-        details.setText(R.string.purchase_details)
-        add(details, 16)
+        // Keep comparison hidden since the interactive 3-scene Sample Wall + Lightbox provides richer direct comparison.
+        compare.visibility = GONE
+        comparison.visibility = GONE
         add(label(11f, ToviTheme.MUTED).apply { setText(R.string.purchase_scope) }, 12)
         add(label(11f, ToviTheme.MUTED).apply { setText(R.string.purchase_payment_provider) }, 8)
         // Only one primary decision occupies the fixed dock. Native auxiliary
@@ -411,8 +356,12 @@ internal class CameraPurchaseOverlay(
         }
         preview.setOnClickListener {
             val style = currentStyle ?: return@setOnClickListener
+            val returnOnly = !cameraAction
             dismiss()
-            onPreview(style)
+            if (!returnOnly) {
+                val fallback = !lastUi.billing.isUnlocked(style) && (source == PurchaseSource.RECORDING || trials.remainingPhotos() == 0)
+                onPreview(if (fallback) CameraStyle.HARINEZUMI_2PP else style)
+            }
         }
         setOnApplyWindowInsetsListener { view, insets ->
             if (Build.VERSION.SDK_INT >= 30) {
@@ -445,49 +394,17 @@ internal class CameraPurchaseOverlay(
             else LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
         dockScroll.reserveBodyHeight = if (sideActions) 0 else dp(if (largeFont) 136 else 96)
         bodyWidth = maxOf(dp(96), width - (if (sideActions) dockWidth else 0) - scroll.paddingLeft - scroll.paddingRight)
-        val street = currentStyle == CameraStyle.STREET_84
-        topBar.titleView.visibility = if (street) GONE else VISIBLE
-        topBar.setBackgroundColor(if (street) android.graphics.Color.TRANSPARENT else ToviTheme.SURFACE)
+        topBar.titleView.visibility = VISIBLE
+        topBar.setBackgroundColor(ToviTheme.SURFACE)
         updateContentInset()
-        scroll.setPadding(dp(if (street) 0 else 12), dp(if (street) 0 else 4), dp(if (street) 0 else 12), dp(20))
-        bodyWidth = maxOf(dp(96), width - (if (sideActions) dockWidth else 0) - scroll.paddingLeft - scroll.paddingRight)
-        for (index in 0 until body.childCount) {
-            val child = body.getChildAt(index)
-            (child.layoutParams as LinearLayout.LayoutParams).apply {
-                marginStart = dp(if (street && child !== hero) 12 else 0)
-                marginEnd = marginStart
-            }.also { child.layoutParams = it }
-        }
-        hero.background = if (street) GradientDrawable().apply { setColor(ToviTheme.SURFACE) }
-            else ToviTheme.card(activity, 20, 0xFF09090A.toInt())
-        val stackedHero = largeFont || resources.configuration.fontScale >= 1.3f || bodyWidth < dp(340)
-        val artHeight = if (street) (bodyWidth * .58f).toInt().coerceIn(dp(140), dp(220)) else dp(148)
-        val contentWidth = (bodyWidth - dp(40)).coerceAtLeast(0)
-        val copyWidth = (contentWidth * .56f).toInt()
-        val artWidth = contentWidth - copyWidth
-        hero.minimumHeight = if (stackedHero || street) 0 else dp(142)
-        cameraArt.layoutParams = when {
-            stackedHero || street -> LayoutParams(LayoutParams.MATCH_PARENT, artHeight, Gravity.TOP)
-            // An explicit height avoids FrameLayout's single MATCH_PARENT
-            // child measuring to zero inside the scrolling WRAP_CONTENT hero.
-            else -> LayoutParams(artWidth, artHeight, Gravity.END or Gravity.CENTER_VERTICAL)
-                .apply { marginEnd = dp(12) }
-        }
-        heroCopy.layoutParams = when {
-            stackedHero -> LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.TOP)
-                .apply { setMargins(dp(16), artHeight + dp(12), dp(16), dp(16)) }
-            street -> LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.TOP)
-                .apply { setMargins(dp(16), artHeight + dp(4), dp(16), dp(16)) }
-            else -> LayoutParams(copyWidth, LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL)
-                .apply { setMargins(dp(16), dp(16), dp(8), dp(16)) }
-        }
-        heroCopy.gravity = if (street) Gravity.CENTER_HORIZONTAL else Gravity.START
-        name.gravity = if (street) Gravity.CENTER else Gravity.START
-        features.gravity = if (street) Gravity.CENTER else Gravity.START
-        name.textSize = if (street && !largeFont) 36f else 30f
-        heroShade.visibility = if (street) VISIBLE else GONE
-        heroShade.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(0x0009090A, 0x0009090A, 0xEF09090A.toInt()))
+        val small = bodyWidth < dp(350) || resources.configuration.fontScale >= 1.3f || height < dp(700)
+        val artWidth = if (small) 0 else dp(106)
+        cameraArt.visibility = if (small || !cameraAction && source != PurchaseSource.REVIEW) GONE else VISIBLE
+        cameraArt.layoutParams = LayoutParams(artWidth, dp(92), Gravity.END or Gravity.CENTER_VERTICAL)
+        heroCopy.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL)
+            .apply { setMargins(dp(14), dp(10), dp(14) + if (cameraArt.visibility == VISIBLE) artWidth else 0, dp(10)) }
+        name.textSize = if (small) 18f else 24f
+        features.visibility = if (small && source == PurchaseSource.CAMERA) GONE else VISIBLE
         val stackedActions = largeFont || bodyWidth < dp(300)
         auxiliaryActions.orientation = if (stackedActions) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
         listOf(preview, restore).filter { it.parent === auxiliaryActions }.forEachIndexed { index, button ->
@@ -514,7 +431,7 @@ internal class CameraPurchaseOverlay(
     }
 
     private fun updateContentInset() {
-        val inset = if (currentStyle == CameraStyle.STREET_84) 0 else maxOf(dp(56), topBar.height)
+        val inset = maxOf(dp(56), topBar.height)
         val params = content.layoutParams as LayoutParams
         if (params.topMargin != inset) {
             params.topMargin = inset
@@ -524,8 +441,11 @@ internal class CameraPurchaseOverlay(
 
     fun isShowing() = visibility == VISIBLE
 
-    fun show(style: CameraStyle, ui: CameraPurchaseUi) {
-        val changedStyle = currentStyle != style
+    fun show(style: CameraStyle, ui: CameraPurchaseUi, origin: PurchaseSource = PurchaseSource.CAMERA) {
+        val changedStyle = currentStyle != style || source != origin
+        source = origin
+        topBar.titleView.setText(if (cameraAction || origin == PurchaseSource.REVIEW)
+            R.string.purchase_title else R.string.purchase_all_title)
         if (changedStyle) selectedProductId = StyleProducts.ALL_CAMERAS_PRODUCT_ID
         currentStyle = style
         val styledName = SpannableString(style.uiName(activity))
@@ -533,62 +453,32 @@ internal class CameraPurchaseOverlay(
             styledName.setSpan(ForegroundColorSpan(ToviTheme.PRIMARY), it.range.first, it.range.last + 1,
                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
-        name.text = styledName
-        positioningBadge.text = style.positioningBadge()
-        bestForRow.removeAllViews()
-        style.bestForChips().forEachIndexed { idx, chipText ->
-            val chip = TextView(activity).apply {
-                text = chipText
-                textSize = 9.5f
-                maxLines = 1
-                setTextColor(ToviTheme.TEXT)
-                includeFontPadding = false
-                setPadding(dp(7), dp(3), dp(7), dp(3))
-                background = GradientDrawable().apply {
-                    setColor(0x20FFFFFF)
-                    cornerRadius = dp(6).toFloat()
-                }
-            }
-            bestForRow.addView(chip, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                if (idx > 0) marginStart = dp(5)
-            })
+        name.text = when (source) {
+            PurchaseSource.DARKROOM -> activity.getString(R.string.darkroom)
+            PurchaseSource.VIDEO -> activity.getString(R.string.import_video)
+            PurchaseSource.ORIGINAL -> activity.getString(R.string.keep_jpeg)
+            PurchaseSource.OVERVIEW -> activity.getString(R.string.purchase_all_title)
+            else -> styledName
         }
-        description.setText(style.descriptionRes)
-        features.text = style.uiTagline(activity)
-        val street = style == CameraStyle.STREET_84
-        series.visibility = GONE
-        description.visibility = GONE
-        sampleWallContainer.visibility = VISIBLE
-        loadSampleWall(style)
-        styleRail.visibility = VISIBLE
+        features.text = when (source) {
+            PurchaseSource.DARKROOM -> activity.getString(R.string.fx_options)
+            PurchaseSource.RECORDING -> activity.getString(R.string.live_video)
+            PurchaseSource.VIDEO -> activity.getString(R.string.import_limit) + " · " +
+                if (SettingsStore(activity).load().lofiAudioEnabled) "Lo-Fi" else activity.getString(R.string.audio_original)
+            PurchaseSource.ORIGINAL -> activity.getString(R.string.jpeg_detail)
+            PurchaseSource.OVERVIEW -> activity.getString(R.string.purchase_one_time)
+            else -> activity.getString(style.descriptionRes)
+        }
+        sampleWallContainer.visibility = if (origin == PurchaseSource.OVERVIEW) GONE else VISIBLE
+        styleRail.visibility = if (origin == PurchaseSource.CAMERA || origin == PurchaseSource.OVERVIEW) VISIBLE else GONE
         cameraArt.showHero(style)
-        sourceSample.setImageResource(when (style) {
-            CameraStyle.HARINEZUMI_2PP -> R.drawable.style_source_dh_color
-            CameraStyle.HARINEZUMI_2PP_MONO -> R.drawable.style_source_dh_mono
-            CameraStyle.AGFA_505 -> R.drawable.style_source_digital
-            CameraStyle.PIENI_8 -> R.drawable.style_source_dh_color
-            CameraStyle.CCD_2003 -> R.drawable.style_source_digital
-            CameraStyle.CLASSIC_NC -> R.drawable.style_source_street
-            CameraStyle.DIGITAL_01 -> R.drawable.style_source_digital
-            CameraStyle.PLASTIC_82 -> R.drawable.style_source_plastic
-            CameraStyle.STREET_84 -> R.drawable.style_source_street
-            CameraStyle.FISHEYE_05 -> R.drawable.style_source_fisheye
-        })
-        styleSample.setImageResource(when (style) {
-            CameraStyle.HARINEZUMI_2PP -> R.drawable.style_sample_dh_color
-            CameraStyle.HARINEZUMI_2PP_MONO -> R.drawable.style_sample_dh_mono
-            CameraStyle.AGFA_505 -> R.drawable.style_sample_digital
-            CameraStyle.PIENI_8 -> R.drawable.style_sample_dh_color
-            CameraStyle.CCD_2003 -> R.drawable.style_sample_digital
-            CameraStyle.CLASSIC_NC -> R.drawable.style_sample_street
-            CameraStyle.DIGITAL_01 -> R.drawable.style_sample_digital
-            CameraStyle.PLASTIC_82 -> R.drawable.style_sample_plastic
-            CameraStyle.STREET_84 -> R.drawable.style_sample_street
-            CameraStyle.FISHEYE_05 -> R.drawable.style_sample_fisheye
-        })
+        if (origin != PurchaseSource.OVERVIEW) loadSampleWall(style) else {
+            sampleWallRequestId++
+            compare.visibility = GONE
+        }
         styleSample.contentDescription = activity.getString(R.string.purchase_sample_style, style.name(activity))
         styleSampleLabel.text = style.uiName(activity)
-        comparisonCaption.text = activity.getString(R.string.purchase_sample_caption, style.name(activity))
+        comparisonCaption.text = activity.getString(R.string.design_purchase_illustration)
         if (changedStyle) setComparisonExpanded(false)
         update(ui)
         updateLayout(if (width > 0) width - paddingLeft - paddingRight else dp(resources.configuration.screenWidthDp),
@@ -633,7 +523,8 @@ internal class CameraPurchaseOverlay(
         lastUi = ui
         val state = ui.billing
         val style = currentStyle
-        val singleId = style?.let { StyleProducts.productIds[it] }
+        val cameraOffer = cameraAction || source == PurchaseSource.REVIEW
+        val singleId = if (cameraOffer) style?.let { StyleProducts.productIds[it] } else null
         if (singleId == null || state.ownsProduct(selectedProductId)) selectedProductId = StyleProducts.ALL_CAMERAS_PRODUCT_ID
         val allOwned = state.allCamerasUnlocked
         val currentOwned = style?.let(state::isUnlocked) == true
@@ -644,45 +535,42 @@ internal class CameraPurchaseOverlay(
         val canBuy = state.canPurchase(selectedProductId) && !localPrice.isNullOrBlank()
         val selectionName = if (selectedProductId == StyleProducts.ALL_CAMERAS_PRODUCT_ID)
             activity.getString(R.string.purchase_all_title) else style?.uiName(activity).orEmpty()
-        val allBenefit = if (singleId == null && !allOwned && !currentOwned) {
-            activity.getString(R.string.purchase_all_benefit) + "\n" + ToviStrings.allBundleExclusiveNote()
+        val allBenefit = if (cameraOffer && singleId == null && !allOwned && !currentOwned) {
+            activity.getString(R.string.purchase_all_benefit) + "\n" + activity.getString(R.string.bundle_only)
         } else {
             activity.getString(R.string.purchase_all_benefit)
         }
-        val savingsPercent = computeBundleSavingsPercent(state)
+        val savingsPercent = state.bundleSavingsPercent()
         allPlan.update(activity.getString(R.string.purchase_all_title),
             allBenefit, state.products[StyleProducts.ALL_CAMERAS_PRODUCT_ID],
             selectedProductId == StyleProducts.ALL_CAMERAS_PRODUCT_ID, allOwned,
             state.hasPendingOverlap(StyleProducts.ALL_CAMERAS_PRODUCT_ID), !state.busy,
-            badgeText = if (!allOwned) ToviStrings.bestValueBadge(savingsPercent) else null)
+            badgeText = savingsPercent?.let { activity.getString(R.string.bundle_savings, it) })
         singlePlan.visibility = if (singleId == null || allOwned) GONE else VISIBLE
         singlePlan.update(activity.getString(R.string.purchase_single_title, style?.uiName(activity).orEmpty()),
             activity.getString(R.string.purchase_single_benefit), singleId?.let { state.products[it] },
             selectedProductId == singleId, currentOwned, singleId?.let(state::hasPendingOverlap) == true,
             !state.busy && !currentOwned)
         plans.visibility = if (allOwned) GONE else VISIBLE
-        trustBanner.visibility = if (allOwned) GONE else VISIBLE
+        val bundleSelected = selectedProductId == StyleProducts.ALL_CAMERAS_PRODUCT_ID
+        // Keep Pro benefits card visible (slightly softened when single plan selected) to avoid jarring height jumps.
         proBenefitsCard.visibility = if (allOwned) GONE else VISIBLE
-        if (BuildConfig.HAS_IN_APP_PURCHASES && !allOwned) {
-            val remainingCameraTrials = ProTrialStore(activity.applicationContext).remainingCameraShots()
-            trialStatusPill.text = if (currentOwned) {
-                ToviStrings.trialOtherCamerasHint(remainingCameraTrials)
-            } else {
-                ToviStrings.trialStatusLine(remainingCameraTrials)
-            }
-            trialStatusPill.visibility = VISIBLE
-        } else {
-            trialStatusPill.visibility = GONE
+        proBenefitsCard.alpha = if (bundleSelected) 1f else 0.72f
+        val remaining = trials.remainingPhotos()
+        val remainingVideos = trials.remainingVideos()
+        trialStatusPill.text = listOf(
+            activity.getString(R.string.photos_left, remaining),
+            activity.getString(R.string.videos_left, remainingVideos),
+        ).joinToString("  ·  ")
+        trialStatusPill.visibility = if (allOwned) GONE else VISIBLE
+        val ownsSingle = state.ownedProductIds.any { it in StyleProducts.productIds.values }
+        upgradeNotice.text = when {
+            !bundleSelected -> activity.getString(R.string.single_scope) + "\n" + activity.getString(R.string.purchase_upgrade_no_credit)
+            ownsSingle -> activity.getString(R.string.purchase_upgrade_no_credit) + "\n" +
+                activity.getString(R.string.remaining_models, CameraStyle.entries.size - state.unlockedStyles.size)
+            else -> ""
         }
-        val ownedSingleCount = state.ownedProductIds.count { it in StyleProducts.productIds.values }
-        val remainingLockedCameras = (CameraStyle.entries.size - state.unlockedStyles.size).coerceAtLeast(0)
-        upgradeNotice.text = if (!allOwned && ownedSingleCount > 0) {
-            activity.getString(R.string.purchase_upgrade_no_credit) + "\n" +
-                ToviStrings.upgradeRemainingSummary(remainingLockedCameras)
-        } else {
-            activity.getString(R.string.purchase_upgrade_no_credit)
-        }
-        upgradeNotice.visibility = if (!allOwned && ownedSingleCount > 0) VISIBLE else GONE
+        upgradeNotice.visibility = if (!allOwned && upgradeNotice.text.isNotBlank()) VISIBLE else GONE
         price.text = when {
             allOwned -> activity.getString(R.string.purchase_all_owned)
             !localPrice.isNullOrBlank() -> activity.getString(R.string.purchase_selected_price, selectionName, localPrice)
@@ -706,21 +594,29 @@ internal class CameraPurchaseOverlay(
             canBuy -> activity.getString(R.string.purchase_buy_single, selectionName, localPrice)
             else -> activity.getString(R.string.purchase_buy_unavailable)
         }
-        buy.visibility = if (allOwned) GONE else VISIBLE
+        val notConfigured = !state.verificationConfigured && !allOwned
+        buy.visibility = if (allOwned || notConfigured) GONE else VISIBLE
         buy.isEnabled = canBuy
         buy.alpha = if (canBuy) 1f else 0.5f
-        preview.setText(if (currentOwned) R.string.purchase_use_camera else R.string.purchase_preview)
-        preview.background = ToviTheme.actionBackground(activity, primary = allOwned)
-        preview.setTextColor(if (allOwned) ToviTheme.SURFACE else ToviTheme.TEXT)
-        positionPreview(allOwned)
-        oneTime.visibility = if (allOwned) GONE else VISIBLE
-        previewHint.visibility = if (currentOwned) GONE else VISIBLE
-        details.visibility = if (allOwned) GONE else VISIBLE
+        preview.setText(when {
+            !cameraAction -> R.string.purchase_back
+            currentOwned -> R.string.purchase_use_camera
+            source == PurchaseSource.RECORDING || remaining == 0 -> R.string.free_camera
+            else -> R.string.purchase_preview
+        })
+        val primaryPreview = allOwned || notConfigured
+        preview.background = ToviTheme.actionBackground(activity, primary = primaryPreview)
+        preview.setTextColor(if (primaryPreview) ToviTheme.SURFACE else ToviTheme.TEXT)
+        val moved = preview.parent !== if (primaryPreview) purchaseActions else auxiliaryActions
+        positionPreview(primaryPreview)
+        oneTime.visibility = if (primaryPreview) GONE else VISIBLE
+        price.visibility = if (allOwned) VISIBLE else GONE
+        restore.visibility = if (notConfigured) GONE else VISIBLE
         restore.isEnabled = !state.busy
         restore.alpha = if (restore.isEnabled) 1f else 0.5f
-        retry.visibility = if (!allOwned && !canBuy && !pending) VISIBLE else GONE
+        retry.visibility = if (!primaryPreview && !canBuy && !pending && !state.busy) VISIBLE else GONE
         retry.isEnabled = !state.busy
-        retry.alpha = if (retry.isEnabled) 1f else 0.5f
+        if (moved && width > 0) updateLayout(width - paddingLeft - paddingRight, height - paddingTop - paddingBottom)
         styleCards.forEach { (camera, card) ->
             card.update(selected = camera == style, unlocked = state.isUnlocked(camera), enabled = !state.busy)
         }
@@ -791,7 +687,7 @@ internal class CameraPurchaseOverlay(
             badge.visibility = if (badgeText.isNullOrBlank()) GONE else VISIBLE
             // Put badge on its own row above title under large fonts, narrow widths, or long titles so title is never squeezed.
             val stackBadge = badge.visibility == VISIBLE &&
-                (resources.configuration.fontScale >= 1.3f || resources.configuration.screenWidthDp < 380 || name.length > 22)
+                (resources.configuration.fontScale >= 1.3f || resources.configuration.screenWidthDp < 380 || name.length > 22 || badge.text.length > 18)
             (badge.parent as? ViewGroup)?.removeView(badge)
             (title.parent as? ViewGroup)?.removeView(title)
             if (stackBadge) {
@@ -820,7 +716,7 @@ internal class CameraPurchaseOverlay(
             isEnabled = enabled
             background = ToviTheme.card(activity, 14).apply { setStroke(dp(if (selected) 2 else 1), if (selected) ToviTheme.PRIMARY else ToviTheme.MUTED) }
             alpha = if (enabled || owned) 1f else .6f
-            contentDescription = listOf(name, hint, amount.text).joinToString(". ")
+            contentDescription = listOfNotNull(name, hint, amount.text, badgeText).joinToString(". ")
         }
     }
 
@@ -861,6 +757,7 @@ internal class CameraPurchaseOverlay(
         previousFocus?.takeIf { it.isAttachedToWindow && it.isShown && it.isEnabled && it.isFocusable }?.requestFocus()
         previousFocus = null
         currentStyle = null
+        sampleWallRequestId++
         onDismiss()
         return true
     }
@@ -911,27 +808,16 @@ internal class CameraPurchaseOverlay(
         background = ToviTheme.actionBackground(activity, primary)
     }
 
-    private fun computeBundleSavingsPercent(state: BillingSnapshot): Int? {
-        val allProduct = state.products[StyleProducts.ALL_CAMERAS_PRODUCT_ID] ?: return null
-        val allMicros = allProduct.priceAmountMicros?.takeIf { it > 0L } ?: return null
-        val currency = allProduct.currencyCode?.takeIf { it.isNotBlank() } ?: return null
-        val singles = StyleProducts.productIds.values.map { id ->
-            val p = state.products[id] ?: return null
-            if (p.currencyCode != currency) return null
-            p.priceAmountMicros?.takeIf { it > 0L } ?: return null
-        }
-        val singleTotal = singles.sum()
-        if (singleTotal <= allMicros) return null
-        return (((singleTotal - allMicros) * 100L) / singleTotal).toInt().takeIf { it in 1..95 }
-    }
-
     fun release() {
         if (released) return
         released = true
+        stopSampleShimmer()
         sampleWallRequestId += 1L
         closeSampleLightbox()
         sampleWallImages.forEach { it.setImageDrawable(null) }
         sampleLightboxImage.setImageDrawable(null)
+        sourceSample.setImageDrawable(null)
+        styleSample.setImageDrawable(null)
         sampleWallExecutor.shutdownNow()
         runCatching { sampleWallExecutor.awaitTermination(300L, TimeUnit.MILLISECONDS) }
         // Only recycle under sampleWallLock, which also guards getPixels() and released checks.
@@ -945,12 +831,52 @@ internal class CameraPurchaseOverlay(
         sampleWallOriginals = null
     }
 
+    private fun startSampleShimmer() {
+        stopSampleShimmer()
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled()) return
+        sampleShimmerAnimator = android.animation.ValueAnimator.ofFloat(0.35f, 0.85f).apply {
+            duration = 700L
+            repeatMode = android.animation.ValueAnimator.REVERSE
+            repeatCount = android.animation.ValueAnimator.INFINITE
+            addUpdateListener { anim ->
+                val alpha = anim.animatedValue as Float
+                sampleWallImages.forEach { it.alpha = alpha }
+            }
+            start()
+        }
+    }
+
+    private fun stopSampleShimmer() {
+        sampleShimmerAnimator?.cancel()
+        sampleShimmerAnimator = null
+        sampleWallImages.forEach { it.alpha = 1f }
+    }
+
     private fun setupSampleLightbox() {
+        lightboxSceneTags = activity.getString(R.string.scene_labels).split("|")
         sampleLightbox.apply {
             visibility = GONE
             isClickable = true
             isFocusable = true
             setBackgroundColor(0xFF08080A.toInt())
+        }
+        var downX = 0f
+        var downY = 0f
+        var swiping = false
+        var showingOrig = false
+        val touchSlop = android.view.ViewConfiguration.get(activity).scaledTouchSlop
+        val showOrigRunnable = Runnable {
+            if (!swiping && sampleLightbox.visibility == VISIBLE) {
+                lightboxOriginal?.let { orig ->
+                    if (!orig.isRecycled) {
+                        showingOrig = true
+                        sampleLightboxImage.setImageBitmap(orig)
+                        sampleLightboxBadge.text = activity.getString(R.string.purchase_sample_original_label)
+                        sampleLightboxBadge.setTextColor(ToviTheme.TEXT)
+                        sampleLightboxImage.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                    }
+                }
+            }
         }
         sampleLightboxImage.apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -958,24 +884,51 @@ internal class CameraPurchaseOverlay(
             setOnTouchListener { v, event ->
                 when (event.actionMasked) {
                     android.view.MotionEvent.ACTION_DOWN -> {
-                        lightboxOriginal?.let { orig ->
-                            if (!orig.isRecycled) {
-                                setImageBitmap(orig)
-                                sampleLightboxBadge.text = ToviStrings.lightboxOriginalBadge()
-                                sampleLightboxBadge.setTextColor(ToviTheme.TEXT)
-                                v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
-                            }
+                        downX = event.x
+                        downY = event.y
+                        swiping = false
+                        showingOrig = false
+                        v.removeCallbacks(showOrigRunnable)
+                        v.postDelayed(showOrigRunnable, 140L)
+                        true
+                    }
+                    android.view.MotionEvent.ACTION_MOVE -> {
+                        val dx = event.x - downX
+                        val dy = event.y - downY
+                        if (!swiping && !showingOrig && kotlin.math.abs(dx) > touchSlop && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.2f) {
+                            swiping = true
+                            v.removeCallbacks(showOrigRunnable)
+                        }
+                        if (swiping) {
+                            v.translationX = dx * 0.45f
                         }
                         true
                     }
                     android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
-                        lightboxDeveloped?.let { dev ->
-                            if (!dev.isRecycled) {
-                                setImageBitmap(dev)
-                                sampleLightboxBadge.text = lightboxStyleLabel
-                                sampleLightboxBadge.setTextColor(ToviTheme.PRIMARY)
+                        v.removeCallbacks(showOrigRunnable)
+                        val dx = event.x - downX
+                        if (swiping) {
+                            v.animate().translationX(0f).setDuration(150L).start()
+                            val threshold = dp(48).toFloat()
+                            if (event.actionMasked == android.view.MotionEvent.ACTION_UP && kotlin.math.abs(dx) >= threshold) {
+                                val nextIdx = (lightboxIndex + if (dx < 0f) 1 else -1).coerceIn(0, sampleWallImages.lastIndex)
+                                if (nextIdx != lightboxIndex) {
+                                    v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                                    openSampleLightbox(nextIdx, lightboxSceneTags.getOrElse(nextIdx) { "" })
+                                }
                             }
                         }
+                        if (showingOrig) {
+                            showingOrig = false
+                            lightboxDeveloped?.let { dev ->
+                                if (!dev.isRecycled) {
+                                    setImageBitmap(dev)
+                                    sampleLightboxBadge.text = lightboxStyleLabel
+                                    sampleLightboxBadge.setTextColor(ToviTheme.PRIMARY)
+                                }
+                            }
+                        }
+                        swiping = false
                         true
                     }
                     else -> false
@@ -983,7 +936,7 @@ internal class CameraPurchaseOverlay(
             }
         }
         sampleLightbox.addView(sampleLightboxImage, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply {
-            setMargins(dp(16), dp(72), dp(16), dp(96))
+            setMargins(dp(16), dp(72), dp(16), dp(138))
         })
 
         sampleLightboxBadge.apply {
@@ -1005,7 +958,7 @@ internal class CameraPurchaseOverlay(
 
         val closeBtn = TextView(activity).apply {
             text = "✕"
-            contentDescription = ToviStrings.closeLabel()
+            contentDescription = context.getString(R.string.product_info_close)
             textSize = 16f
             setTextColor(ToviTheme.TEXT)
             gravity = Gravity.CENTER
@@ -1022,8 +975,34 @@ internal class CameraPurchaseOverlay(
             setMargins(0, dp(10), dp(12), 0)
         })
 
+        sampleLightboxTabs.apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        lightboxSceneTags.forEachIndexed { idx, tag ->
+            val pill = TextView(activity).apply {
+                text = tag
+                textSize = 11.5f
+                gravity = Gravity.CENTER
+                minHeight = dp(48)
+                setPadding(dp(14), 0, dp(14), 0)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                    openSampleLightbox(idx, tag)
+                }
+            }
+            sampleLightboxTabs.addView(pill, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)).apply {
+                if (idx > 0) marginStart = dp(6)
+            })
+        }
+        sampleLightbox.addView(sampleLightboxTabs, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+            setMargins(dp(16), 0, dp(16), dp(74))
+        })
+
         sampleLightboxHint.apply {
-            text = ToviStrings.lightboxHint()
+            setText(R.string.sample_lightbox_hint)
             textSize = 12f
             setTextColor(ToviTheme.TEXT)
             gravity = Gravity.CENTER
@@ -1035,28 +1014,50 @@ internal class CameraPurchaseOverlay(
             }
         }
         sampleLightbox.addView(sampleLightboxHint, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
-            setMargins(dp(16), 0, dp(16), dp(28))
+            setMargins(dp(16), 0, dp(16), dp(20))
         })
         addView(sampleLightbox, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    }
+
+    private fun updateLightboxTabs() {
+        for (i in 0 until sampleLightboxTabs.childCount) {
+            val pill = sampleLightboxTabs.getChildAt(i) as? TextView ?: continue
+            val selected = i == lightboxIndex
+            pill.setTextColor(if (selected) ToviTheme.SURFACE else ToviTheme.TEXT)
+            pill.typeface = Typeface.create("sans-serif-medium", if (selected) Typeface.BOLD else Typeface.NORMAL)
+            pill.background = android.graphics.drawable.InsetDrawable(
+                GradientDrawable().apply {
+                    setColor(if (selected) ToviTheme.PRIMARY else 0x22FFFFFF)
+                    cornerRadius = dp(16).toFloat()
+                    if (!selected) setStroke(1, 0x33FFFFFF)
+                },
+                0, dp(9), 0, dp(9),
+            )
+        }
     }
 
     private fun openSampleLightbox(index: Int, sceneName: String) {
         val style = currentStyle ?: return
         val (dev, orig) = synchronized(sampleWallLock) {
-            val developedList = sampleWallCache[style] ?: return
+            val developedList = sampleWallCache[activeKey] ?: return
             val devBmp = developedList.getOrNull(index)?.takeUnless { it.isRecycled } ?: return
             val origBmp = sampleWallOriginals?.getOrNull(index)?.takeUnless { it.isRecycled }
             devBmp to origBmp
         }
+        lightboxIndex = index
         lightboxDeveloped = dev
         lightboxOriginal = orig
         lightboxStyleLabel = "${style.uiName(activity)} · $sceneName"
         sampleLightboxBadge.text = lightboxStyleLabel
         sampleLightboxBadge.setTextColor(ToviTheme.PRIMARY)
         sampleLightboxImage.setImageBitmap(dev)
+        updateLightboxTabs()
+        val wasVisible = sampleLightbox.visibility == VISIBLE
         sampleLightbox.visibility = VISIBLE
-        sampleLightbox.alpha = 0f
-        sampleLightbox.animate().alpha(1f).setDuration(150L).start()
+        if (!wasVisible) {
+            sampleLightbox.alpha = 0f
+            sampleLightbox.animate().alpha(1f).setDuration(150L).start()
+        }
     }
 
     private fun closeSampleLightbox() {
@@ -1065,19 +1066,35 @@ internal class CameraPurchaseOverlay(
         lightboxOriginal = null
     }
 
+    private fun displaySamples(images: List<Bitmap>) {
+        stopSampleShimmer()
+        sampleWallImages.forEachIndexed { idx, view -> view.setImageBitmap(images[idx]) }
+        sourceSample.setImageBitmap(sampleWallOriginals?.firstOrNull())
+        styleSample.setImageBitmap(images.first())
+    }
+
     private fun loadSampleWall(style: CameraStyle) {
         if (released) return
         val requestId = ++sampleWallRequestId
-        val cached = synchronized(sampleWallLock) { sampleWallCache[style] }
+        sampleWallImages.forEach { it.setImageDrawable(null) }
+        sourceSample.setImageDrawable(null)
+        styleSample.setImageDrawable(null)
+        val settings = SettingsStore(activity).load()
+        val fx = source == PurchaseSource.DARKROOM
+        val key = SampleKey(style, if (fx) settings.retroFrameMode else RetroFrameMode.NONE, fx && settings.lightLeakEnabled)
+        activeKey = key
+        val styleName = style.uiName(activity)
+        val cached = synchronized(sampleWallLock) { sampleWallCache[key] }
         if (cached != null && cached.size == sampleWallImages.size && cached.none { it.isRecycled }) {
-            sampleWallImages.forEachIndexed { idx, view -> view.setImageBitmap(cached[idx]) }
+            displaySamples(cached)
             return
         }
+        startSampleShimmer()
         val appContext = activity.applicationContext
         val profileAsset = style.toyProfileAsset
         runCatching {
             sampleWallExecutor.execute {
-                if (released) return@execute
+                if (released || requestId != sampleWallRequestId) return@execute
                 val originals = synchronized(sampleWallLock) {
                     sampleWallOriginals?.takeIf {
                         !released && it.size == sampleWallImages.size && it.none { bmp -> bmp.isRecycled }
@@ -1105,6 +1122,7 @@ internal class CameraPurchaseOverlay(
                 }
                 if (released || originals.size != sampleWallImages.size) return@execute
                 val rendered = originals.mapNotNull { source ->
+                    if (requestId != sampleWallRequestId) return@mapNotNull null
                     // Snapshot pixels under sampleWallLock so release() can never recycle mid-getPixels().
                     val snapshot = synchronized(sampleWallLock) {
                         if (released || source.isRecycled) null
@@ -1119,7 +1137,9 @@ internal class CameraPurchaseOverlay(
                     runCatching {
                         val (sw, sh, pixels) = snapshot
                         val developed = PhyToyCameraSession.renderArgb(appContext, pixels, sw, sh, profileAsset)
-                        Bitmap.createBitmap(developed, sw, sh, Bitmap.Config.ARGB_8888)
+                        val photo = Bitmap.createBitmap(developed, sw, sh, Bitmap.Config.ARGB_8888)
+                        RetroFinishingRenderer.applyToBitmap(photo, key.frame, key.leak, DateStampMode.OFF,
+                            style.shortCode, styleName, 0L).also { if (it !== photo) photo.recycle() }
                     }.getOrNull()
                 }
                 if (released || rendered.size != sampleWallImages.size) {
@@ -1131,14 +1151,16 @@ internal class CameraPurchaseOverlay(
                         rendered.forEach { if (!it.isRecycled) it.recycle() }
                         false
                     } else {
-                        sampleWallCache[style] = rendered
+                        // Retain at most one comparison set per model, even after changing FX.
+                        sampleWallCache.keys.removeAll { it.style == style && it != key }
+                        sampleWallCache[key] = rendered
                         true
                     }
                 }
                 if (!stored) return@execute
                 post {
                     if (!released && requestId == sampleWallRequestId && currentStyle == style && isShowing()) {
-                        sampleWallImages.forEachIndexed { idx, view -> view.setImageBitmap(rendered[idx]) }
+                        displaySamples(rendered)
                     }
                 }
             }
@@ -1155,7 +1177,8 @@ internal class CameraPurchaseOverlay(
             context.resources.openRawResource(resId).use { stream ->
                 val decoder = BitmapRegionDecoder.newInstance(stream, false) ?: return@use null
                 try {
-                    val safe = Rect(region).apply { intersect(0, 0, decoder.width, decoder.height) }
+                    val safe = Rect(region)
+                    if (!safe.intersect(0, 0, decoder.width, decoder.height)) return@use null
                     decoder.decodeRegion(safe, BitmapFactory.Options().apply {
                         inPreferredConfig = Bitmap.Config.ARGB_8888
                     })
@@ -1304,7 +1327,6 @@ internal class CameraPurchaseOverlay(
             val mode = MeasureSpec.getMode(heightMeasureSpec)
             val available = MeasureSpec.getSize(heightMeasureSpec)
             val limitedHeightSpec = if (reserveBodyHeight > 0 && mode != MeasureSpec.UNSPECIFIED) {
-                // Keep 96dp for details whenever the remaining page is at least
                 // 192dp tall. In still smaller windows both scroll panes get room.
                 val reserved = minOf(reserveBodyHeight, available / 2)
                 MeasureSpec.makeMeasureSpec(available - reserved, MeasureSpec.AT_MOST)

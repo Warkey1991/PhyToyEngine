@@ -178,6 +178,11 @@ PTE_API pte_status_t pte_engine_get_runtime_stats(
    conversion are available on the selected device. */
 PTE_API uint32_t pte_engine_supports_ahardware_buffer_input(pte_engine_t* engine);
 
+/* Returns the maximum per-frame pixel count that fits safely within the
+   selected Vulkan device's maxStorageBufferRange and process address budget,
+   or 0 when Vulkan is unavailable. */
+PTE_API uint64_t pte_engine_max_vulkan_frame_pixels(pte_engine_t* engine);
+
 /* Releases a cached Vulkan import. Call this from AImageReader's buffer-removed
    handling when the reader retires a buffer, or pass NULL to clear the cache. */
 PTE_API pte_status_t pte_engine_forget_ahardware_buffer(

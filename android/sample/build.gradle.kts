@@ -19,10 +19,10 @@ val galaxyFullApplicationId = providers.gradleProperty("phytoyGalaxyFullApplicat
     .getOrElse("com.ycolor.team.phytoy.camera.android.galaxyfull")
 val releaseVersionCode = providers.gradleProperty("phytoyVersionCode")
     .orElse(providers.environmentVariable("PHYTOY_VERSION_CODE"))
-    .getOrElse("41").toInt()
+    .getOrElse("48").toInt()
 val releaseVersionName = providers.gradleProperty("phytoyVersionName")
     .orElse(providers.environmentVariable("PHYTOY_VERSION_NAME"))
-    .getOrElse("0.18.8")
+    .getOrElse("0.19.5")
 require(listOf(playApplicationId, galaxyApplicationId, galaxyFullApplicationId).all {
     it.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+"))
 }) {
@@ -34,8 +34,10 @@ require(setOf(playApplicationId, galaxyApplicationId, galaxyFullApplicationId).s
 require(releaseVersionCode in 1..2100000000) { "phytoyVersionCode must be a positive Play-compatible integer" }
 require(releaseVersionName.isNotBlank()) { "phytoyVersionName must not be blank" }
 // This is the public licensing key from Play Console, never a private signing key.
+val playKeyFile = rootProject.file("play-licensing-public-key.txt")
 val playBillingPublicKey = providers.gradleProperty("phytoyPlayBillingPublicKey")
     .orElse(providers.environmentVariable("PHYTOY_PLAY_BILLING_PUBLIC_KEY"))
+    .orElse(providers.fileContents(rootProject.layout.projectDirectory.file(playKeyFile.name)).asText)
     .getOrElse("").replace(Regex("\\s"), "")
 require(playBillingPublicKey.matches(Regex("[A-Za-z0-9+/=]*"))) {
     "phytoyPlayBillingPublicKey must be the base64 public licensing key from Play Console"
@@ -53,7 +55,9 @@ val galaxyBillingConfigured = providers.gradleProperty("phytoyGalaxyBillingConfi
     .getOrElse("false").toBoolean()
 val packagingRequested = rootProject.extra.properties["phytoyPackagingRequested"] == true
 val packagingStoreReady = rootProject.extra.properties["phytoyPackagingStoreReady"] == true
+// Explicitly opt out for non-distributable test builds. A default signed package must be sellable.
 val requireBilling = packagingStoreReady ||
+    (packagingRequested && !providers.gradleProperty("packageStoreReady").isPresent) ||
     providers.gradleProperty("phytoyRequireBillingConfigured").getOrElse("false").toBoolean()
 fun publicValue(property: String, environment: String) = providers.gradleProperty(property)
     .orElse(providers.environmentVariable(environment)).getOrElse("").trim()
@@ -191,7 +195,8 @@ tasks.configureEach {
     if (name.matches(Regex("pre(Play|Galaxy|GalaxyFull)(Release|Benchmark)Build"))) doFirst {
         val fullEdition = name.contains("GalaxyFull")
         if (requireBilling && !fullEdition) require(if (name.contains("Play")) billingKeyConfigured else galaxyBillingConfigured) {
-            "Billing configuration for this store channel is absent"
+            if (name.contains("Play")) "Missing Play licensing public key. Set phytoyPlayBillingPublicKey, PHYTOY_PLAY_BILLING_PUBLIC_KEY or android/play-licensing-public-key.txt. For a non-store candidate only, pass -PpackageStoreReady=false."
+            else "Billing configuration for this store channel is absent"
         }
         if (requirePublisher) require(if (fullEdition) {
             publisherConfigured(galaxyFullPublisherName, galaxyFullSupportEmail, galaxyFullPrivacyPolicyUrl)

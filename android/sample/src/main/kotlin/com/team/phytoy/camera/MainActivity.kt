@@ -76,6 +76,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
     private lateinit var videoLibrary: VideoLibrary
     private lateinit var gallery: PhotoGalleryOverlay
     private lateinit var settingsStore: SettingsStore
+    private lateinit var vulkanCompat: VulkanCompatibilityGuard
     private var proTrials: ProTrialStore? = null
     private lateinit var settingsPage: SettingsOverlay
     private lateinit var billing: CameraBillingController
@@ -102,9 +103,12 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
     private var pendingDeleteConsent = false
     private var pendingDeleteVideo: VideoLibrary.Entry? = null
     private var pendingDeleteVideoConsent = false
+    private var pendingBatchDeletePhotos: List<PhotoStore.SavedPhoto> = emptyList()
+    private var pendingBatchDeleteVideos: List<VideoLibrary.Entry> = emptyList()
     private val reviewExecutor = Executors.newSingleThreadExecutor { runnable -> Thread(runnable, "PhyToyReview") }
-    private lateinit var shutterSound: MediaActionSound
+    private var shutterSound: MediaActionSound? = null
     private lateinit var scaleGestureDetector: ScaleGestureDetector
+    private lateinit var previewTapDetector: android.view.GestureDetector
     private val mainHandler = Handler(Looper.getMainLooper())
     private val photoExecutor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "PhyToyPhoto").apply { priority = Thread.NORM_PRIORITY - 1 }
@@ -127,6 +131,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
     @Volatile private var currentFocusMode = CameraFocusMode.AUTO
     private var harinezumiIso800 = false
     private lateinit var retroVideoRecorder: RetroVideoRecorder
+    private var convertingVideo = false
     private lateinit var retroVideoImporter: RetroVideoImporter
     private lateinit var retroFrameOverlay: View
     private var retroFxDialog: android.app.AlertDialog? = null
@@ -169,6 +174,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
     private var lastLoggedMetricsFrame = 0L
     @Volatile private var cameraOpening = false
     @Volatile private var activityResumed = false
+    private var cameraPermissionDeferred = false
     private var cameraPermissionRequestPending = false
     private var cameraPermissionDialog: android.app.Dialog? = null
     private var previousEngineErrorFrames = 0L
@@ -177,6 +183,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
     private var previewPausedForHeat = false
     @Volatile private var reviewVisible = false
     @Volatile private var cameraReady = false
+    @Volatile private var activeSingleSurfaceMode = false
     @Volatile private var captureInProgress = false
     private var pendingCaptureAfterStoragePermission = false
     private var lastSavedPhoto: PhotoStore.SavedPhoto? = null
@@ -195,8 +202,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
     private var timerSeconds = 0
     private var countdownRemaining = 0
     private var countdownRunnable: Runnable? = null
-    private var lastTrialPhotoUri: Uri? = null
-    private var lastTrialStyle: CameraStyle? = null
+    private var legacyStyle: CameraStyle? = null
     private var firstUseHintShown = false
     private var restoredExposureIndex: Int? = null
     private var restoredZoomRatio: Float? = null
@@ -221,6 +227,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         val previewTier: PreviewQualityTier,
         val processingFrameRateLimit: Int,
         @Volatile var preferCpuFallback: Boolean = false,
+        @Volatile var singleSurfaceMode: Boolean = false,
     ) {
         val plan: StreamPlan get() = if (preferCpuFallback) checkNotNull(cpu) else primary
         val engineOwner = QueueOwnedResource<PhyToyCameraSession> { it.close() }
@@ -246,14 +253,13 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             .getString(SELECTED_STYLE_PREFERENCE, null)
             ?.let { stored -> runCatching { CameraStyle.valueOf(stored) }.getOrNull() }
         settingsStore = SettingsStore(applicationContext)
+        vulkanCompat = VulkanCompatibilityGuard.create(applicationContext)
         proTrials = if (BuildConfig.HAS_IN_APP_PURCHASES) ProTrialStore(applicationContext) else null
         cameraSettings = settingsStore.load()
         selectedStyle = settingsStore.resolveStartupStyle(lastStyle)
         savedInstanceState?.getString(CAMERA_STYLE_STATE)?.let { value ->
             runCatching { CameraStyle.valueOf(value) }.getOrNull()?.let { selectedStyle = it }
         }
-        appliedStyle = selectedStyle
-        appliedProfileAsset = activeProfileAsset(selectedStyle)
         if (savedInstanceState?.getBoolean(CAMERA_PREVIEW_STATE) == true) previewOnlyStyle = selectedStyle
         currentLensFacing = savedInstanceState?.getInt(CAMERA_LENS_STATE, currentLensFacing) ?: currentLensFacing
         if (savedInstanceState?.containsKey(CAMERA_EXPOSURE_STATE) == true) {
@@ -265,23 +271,36 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             onStateChanged = { updateBillingUi() },
             onEvent = ::onBillingEvent,
         )
-        if (billing.currentState().entitlementsLoaded && !billing.isUnlocked(selectedStyle) && previewOnlyStyle != selectedStyle) selectedStyle = CameraStyle.HARINEZUMI_2PP
+        if (savedInstanceState == null && selectedStyle in setOf(CameraStyle.CCD_2003, CameraStyle.CLASSIC_NC) &&
+            !billing.isUnlocked(selectedStyle)) legacyStyle = selectedStyle
+        if (billing.currentState().entitlementsLoaded && !billing.isUnlocked(selectedStyle) && previewOnlyStyle != selectedStyle) {
+            selectedStyle = CameraStyle.HARINEZUMI_2PP
+        }
+        appliedStyle = selectedStyle
+        appliedProfileAsset = activeProfileAsset(selectedStyle)
         photoStore = PhotoStore(applicationContext)
         photoLibrary = PhotoLibrary(applicationContext)
         videoLibrary = VideoLibrary(applicationContext)
         retroVideoRecorder = RetroVideoRecorder(applicationContext)
         retroVideoImporter = RetroVideoImporter(applicationContext)
-        shutterSound = MediaActionSound().also { it.load(MediaActionSound.SHUTTER_CLICK) }
+        shutterSound = runCatching {
+            MediaActionSound().also { it.load(MediaActionSound.SHUTTER_CLICK) }
+        }.onFailure { Log.w(LOG_TAG, "MediaActionSound unavailable on this device", it) }.getOrNull()
         createContentView()
         pendingDeletePhoto = savedInstanceState?.let { restorePhotoState(it, DELETE_PHOTO_STATE) }
         pendingDeleteConsent = pendingDeletePhoto != null
         pendingDeleteVideo = savedInstanceState?.let { restoreVideoState(it, DELETE_VIDEO_STATE) }
         pendingDeleteVideoConsent = pendingDeleteVideo != null
-        savedInstanceState?.let { restorePhotoState(it, REVIEW_PHOTO_STATE) }?.let { restored ->
-            mainHandler.post {
+        if (savedInstanceState != null) {
+            val restored = restorePhotoState(savedInstanceState, REVIEW_PHOTO_STATE)
+            val fromGallery = savedInstanceState.getBoolean("gallery.open")
+            if (fromGallery || restored != null) mainHandler.post {
                 if (!isDestroyed) {
-                    gallery.show()
-                    openPhoto(restored)
+                    if (fromGallery) {
+                        gallery.restoreFilters(savedInstanceState)
+                        gallery.show()
+                    }
+                    if (restored != null) openPhoto(restored)
                 }
             }
         }
@@ -358,7 +377,8 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         if (::retroVideoRecorder.isInitialized) retroVideoRecorder.stop()
         if (::retroVideoImporter.isInitialized) retroVideoImporter.cancel()
         if (::billing.isInitialized) billing.close()
-        shutterSound.release()
+        runCatching { shutterSound?.release() }
+        shutterSound = null
         photoExecutor.shutdown()
         reviewExecutor.shutdownNow()
         super.onDestroy()
@@ -385,6 +405,10 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
     }
 
     private fun dismissCurrentPage(): Boolean {
+        if (convertingVideo) {
+            retroVideoImporter.cancel()
+            return true
+        }
         if (cancelCountdown(silent = false)) return true
         if (purchasePage?.dismiss() == true) return true
         if (::review.isInitialized && review.dismiss()) return true
@@ -401,6 +425,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         outState.putInt(CAMERA_EXPOSURE_STATE, exposureCompensationIndex)
         outState.putFloat(CAMERA_ZOOM_STATE, currentZoomRatio)
         outState.putString(CAMERA_FLASH_STATE, currentFlashMode.name)
+        if (::gallery.isInitialized && gallery.isShowing()) gallery.saveFilters(outState)
         if (::review.isInitialized && review.isShowing()) storePhotoState(outState, REVIEW_PHOTO_STATE, reviewPhoto)
         if (pendingDeleteConsent) storePhotoState(outState, DELETE_PHOTO_STATE, pendingDeletePhoto)
         if (pendingDeleteVideoConsent) storeVideoState(outState, DELETE_VIDEO_STATE, pendingDeleteVideo)
@@ -434,6 +459,8 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             putString("name", saved.displayName)
             putString("style", saved.styleName)
             putString("code", saved.styleCode)
+            putBoolean("trial", saved.trial)
+            storePhotoState(this, "original", saved.original)
             putInt("width", saved.width)
             putInt("height", saved.height)
         })
@@ -443,7 +470,8 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         val photo = state.getBundle(key) ?: return null
         val uri = photo.getString("uri") ?: return null
         return PhotoStore.SavedPhoto(Uri.parse(uri), photo.getString("name").orEmpty(), photo.getInt("width"),
-            photo.getInt("height"), photo.getString("style").orEmpty(), photo.getString("code").orEmpty())
+            photo.getInt("height"), photo.getString("style").orEmpty(), photo.getString("code").orEmpty(),
+            trial = photo.getBoolean("trial"), original = restorePhotoState(photo, "original"))
     }
 
     private fun captureAspect(style: CameraStyle = selectedStyle): Float =
@@ -470,6 +498,35 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                 override fun onScale(detector: ScaleGestureDetector): Boolean {
                     if (!cameraReady || captureInProgress || reviewVisible) return false
                     setZoomRatio(currentZoomRatio * detector.scaleFactor)
+                    return true
+                }
+            },
+        )
+        previewTapDetector = android.view.GestureDetector(
+            this,
+            object : android.view.GestureDetector.SimpleOnGestureListener() {
+                override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                    if (!cameraReady || captureInProgress || reviewVisible) return false
+                    if (!isDoubleTapFlipActive()) return false
+                    if (gestureUsedPinch || gestureAdjustedExposure || gestureUsedSwipe) return false
+                    preview.performClick()
+                    if (countdownRunnable != null) {
+                        cancelCountdown(silent = false)
+                        return true
+                    }
+                    focusAt(e.x, e.y)
+                    return true
+                }
+
+                override fun onDoubleTap(e: MotionEvent): Boolean {
+                    if (!cameraReady || captureInProgress || reviewVisible) return false
+                    if (!isDoubleTapFlipActive()) return false
+                    if (gestureUsedPinch || gestureAdjustedExposure || gestureUsedSwipe) return false
+                    if (countdownRunnable != null) {
+                        cancelCountdown(silent = false)
+                        return true
+                    }
+                    switchCamera()
                     return true
                 }
             },
@@ -536,7 +593,9 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         chrome = CameraChrome(this).apply {
             setReady(false)
             setStyle(selectedStyle)
+            setRetroDisplayVisible(cameraSettings.showRetroDisplay)
             display.setQuality(cameraSettings.photoQuality)
+            display.setDateStampMode(cameraSettings.dateStampMode)
             setOnStyleSelectedListener(::switchStyle)
             setStyleAvailability(billing::isUnlocked)
             shutter.setOnClickListener { capturePhoto() }
@@ -546,7 +605,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             flashMode.setOnClickListener { cycleFlashMode() }
             setOnSettingsClickListener { openSettings() }
             setOnProClickListener {
-                openPurchase(if (!billing.isUnlocked(selectedStyle)) selectedStyle else CameraStyle.CCD_2003)
+                openPurchase(selectedStyle, PurchaseSource.OVERVIEW)
             }
             setHapticsEnabled(cameraSettings.hapticsEnabled)
             setOnExposureAdjustmentListener { direction ->
@@ -630,9 +689,21 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         }
         gallery = PhotoGalleryOverlay(this, photoLibrary, photoStore, videoLibrary).apply {
             setOnPhotoSelectedListener(::openPhoto)
+            onPhotosLoaded = {
+                val current = reviewPhoto
+                if (current != null && review.isShowing()) {
+                    val refreshed = photos()
+                    reviewPhotos = if (refreshed.any { it.uri == current.uri }) refreshed else listOf(current) + refreshed
+                    updatePhotoNavigation()
+                }
+            }
             setOnVideoSelectedListener { entry -> openVideo(entry.uri) }
             setOnVideoShareListener { entry -> shareVideo(entry.uri, entry.displayName) }
             setOnVideoDeleteListener(::deleteVideo)
+            setOnBatchDeletePhotosListener(::deletePhotosBatch)
+            setOnBatchDeleteVideosListener(::deleteVideosBatch)
+            setOnBatchShareVideosListener(::shareVideosBatch)
+            setHapticsEnabled(cameraSettings.hapticsEnabled)
             setOnSettingsListener { openSettings() }
             setOnGalleryVisibilityChangedListener { showing ->
                 if (!showing) photoReviewRequest += 1
@@ -652,23 +723,32 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             updateBrowsingState()
         }, onChanged = { settings ->
             cameraSettings = settings
+            chrome.setRetroDisplayVisible(settings.showRetroDisplay)
             chrome.display.setQuality(settings.photoQuality)
+            chrome.display.setDateStampMode(settings.dateStampMode)
             previewViewport.setGridEnabled(settings.gridEnabled)
             chrome.setHapticsEnabled(settings.hapticsEnabled)
+            gallery.setHapticsEnabled(settings.hapticsEnabled)
+            review.setHapticsEnabled(settings.hapticsEnabled)
+            settingsPage.setHapticsEnabled(settings.hapticsEnabled)
             chrome.setRetroFxState(settings.retroFrameMode, settings.lightLeakEnabled, settings.dateStampMode)
+            chrome.setTrialInfo(exportAccess(), proTrials?.remainingPhotos() ?: 0)
             if (::retroFrameOverlay.isInitialized) retroFrameOverlay.invalidate()
-        }, onRestorePurchases = ::restorePurchases,
+        }, onRestorePurchases = if (billing.currentState().verificationConfigured) ::restorePurchases else null,
             canUseStyle = billing::isUnlocked,
-            onLockedStyleSelected = ::openPurchase,
+            onLockedStyleSelected = { openPurchase(it) },
+            onOriginalSelected = { openPurchase(selectedStyle, PurchaseSource.ORIGINAL) },
             isAllCamerasUnlocked = { billing.currentState().allCamerasUnlocked },
             onAllCamerasSelected = {
-                openPurchase(if (!billing.isUnlocked(selectedStyle)) selectedStyle else CameraStyle.CCD_2003)
+                openPurchase(selectedStyle, PurchaseSource.OVERVIEW)
             },
         )
+        settingsPage.setHapticsEnabled(cameraSettings.hapticsEnabled)
         root.addView(settingsPage, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
         ))
         review = PhotoReviewOverlay(this)
+        review.setHapticsEnabled(cameraSettings.hapticsEnabled)
         review.setOnReviewVisibilityChangedListener { showing ->
             if (!showing) {
                 photoReviewRequest += 1
@@ -680,6 +760,24 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             updateBrowsingState()
         }
         review.setOnContinueShootingListener { gallery.dismiss() }
+        review.onFavoriteChanged = {
+            if (gallery.isShowing()) {
+                gallery.favoritesChanged()
+                // Keep the open work until the user moves away, even if no longer a favorite.
+                val current = reviewPhoto
+                val visible = gallery.photos().toMutableList()
+                if (current != null && visible.none { it.uri == current.uri }) {
+                    val index = reviewPhotos.indexOfFirst { it.uri == current.uri }
+                    visible.add(index.coerceIn(0, visible.size), current)
+                }
+                reviewPhotos = visible
+                updatePhotoNavigation()
+            }
+        }
+        review.onReuseStyle = { style ->
+            gallery.dismiss()
+            applyCameraStyle(style, previewOnly = !billing.isUnlocked(style))
+        }
         review.setOnShareListener(::sharePhoto)
         review.setOnDeleteListener(::deletePhoto)
         review.setOnNavigateListener(::navigatePhoto)
@@ -698,6 +796,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                     updateBrowsingState()
                 },
                 onPreview = { style ->
+                    if (review.isShowing()) return@CameraPurchaseOverlay
                     settingsPage.dismiss()
                     gallery.dismiss()
                     applyCameraStyle(style, previewOnly = !billing.isUnlocked(style))
@@ -711,8 +810,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                     billingMessage = null
                     billing.onResume()
                 },
-                isStyleUnlocked = billing::isUnlocked,
-                onSelectStyle = ::openPurchase,
+                onSelectStyle = { openPurchase(it) },
             )
             purchasePage = page
             root.addView(page, FrameLayout.LayoutParams(
@@ -764,13 +862,16 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         updateBrowsingState()
     }
 
-    private fun openPurchase(style: CameraStyle) {
+    private fun openPurchase(style: CameraStyle, source: PurchaseSource = PurchaseSource.CAMERA) {
         if (!BuildConfig.HAS_IN_APP_PURCHASES) return
         val page = purchasePage ?: return
-        if (captureInProgress || isDestroyed || review.isShowing()) return
+        if (captureInProgress || isDestroyed || retroVideoRecorder.isRecording()) return
+        if (review.isShowing() && source != PurchaseSource.REVIEW) return
+        cancelCountdown(silent = true)
+        chrome.dismissAdjustment()
         Log.i(LOG_TAG, "Camera purchase page opened style=${style.name}")
         billingMessage = null
-        page.show(style, purchaseUi())
+        page.show(style, purchaseUi(), source)
         updateBrowsingState()
         billing.onResume()
     }
@@ -806,9 +907,11 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             applyCameraStyle(CameraStyle.HARINEZUMI_2PP, previewOnly = false)
         }
         val remainingTrials = if (BuildConfig.HAS_IN_APP_PURCHASES && !billing.isUnlocked(selectedStyle)) {
-            proTrials?.remainingCameraShots() ?: 0
+            proTrials?.remainingPhotos() ?: 0
         } else 0
         chrome.setStylePreviewOnly(!billing.isUnlocked(selectedStyle), remainingTrials)
+        chrome.setTrialInfo(exportAccess(), proTrials?.remainingPhotos() ?: 0)
+        if (::review.isInitialized && review.isShowing() && !reviewLoading) updateReviewTrial()
         if (::settingsPage.isInitialized) settingsPage.refreshStyleAccess()
         purchasePage?.takeIf { it.isShowing() }?.let { page ->
             page.currentStyle?.let { page.update(purchaseUi()) }
@@ -822,8 +925,8 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                 purchasePage?.currentStyle ?: selectedStyle
             else StyleProducts.styleForProduct(event.productId)
         } else null
-        val activatePurchasedStyle = purchasedStyle != null &&
-            (purchasePage?.currentStyle == purchasedStyle || selectedStyle == purchasedStyle)
+        val activePage = purchasePage?.takeIf { it.isShowing() }
+        val unlocksPage = purchasedStyle != null && activePage?.currentStyle == purchasedStyle
         val message = when (event) {
             is BillingEvent.PurchaseCompleted -> if (event.productId == StyleProducts.ALL_CAMERAS_PRODUCT_ID)
                 getString(R.string.billing_all_success) else getString(R.string.billing_success, purchasedStyle?.name(this).orEmpty())
@@ -851,11 +954,22 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         billingMessage = message
         updateBillingUi()
         if (::settingsPage.isInitialized && settingsPage.isShowing()) settingsPage.showPurchaseResult(message)
-        if (event is BillingEvent.PurchaseCompleted && activatePurchasedStyle) {
-            purchasePage?.dismiss()
-            settingsPage.dismiss()
-            applyCameraStyle(checkNotNull(purchasedStyle), previewOnly = false)
+        if (event is BillingEvent.PurchaseCompleted && unlocksPage) {
+            val source = activePage?.source
+            activePage?.dismiss()
+            when (source) {
+                PurchaseSource.ORIGINAL -> settingsPage.completeOriginalSelection()
+                PurchaseSource.CAMERA, PurchaseSource.RECORDING -> {
+                    if (!settingsPage.isShowing() && !review.isShowing()) {
+                        applyCameraStyle(checkNotNull(purchasedStyle), previewOnly = false)
+                    }
+                }
+                PurchaseSource.VIDEO -> if (activityResumed && !reviewVisible) launchPhotoImport()
+                PurchaseSource.DARKROOM -> if (activityResumed && !reviewVisible) showRetroFxDialog()
+                else -> Unit
+            }
         }
+        if (review.isShowing() && !reviewLoading) updateReviewTrial()
         if (purchasePage?.isShowing() != true) {
             Toast.makeText(this, message, Toast.LENGTH_LONG).show()
         }
@@ -883,11 +997,12 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
     private fun ensurePermissionAndOpen() {
         if (!activityResumed) return
         if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            chrome.setImportOnly(false)
             openCamera()
         } else {
             val alreadyRequested = getSharedPreferences(CAMERA_PREFERENCES, MODE_PRIVATE)
                 .getBoolean(CAMERA_PERMISSION_ASKED, false)
-            if (alreadyRequested) showCameraPermissionRecovery()
+            if (alreadyRequested || cameraPermissionDeferred) showCameraPermissionRecovery()
             else requestCameraPermission()
         }
     }
@@ -954,7 +1069,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             }
         }
         val notNowButton = android.widget.TextView(this).apply {
-            setText(R.string.permission_not_now)
+            setText(R.string.start_import)
             textSize = 13.5f
             setTextColor(ToviTheme.MUTED)
             typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
@@ -971,7 +1086,9 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                 cameraPermissionDialog = null
                 dialog.dismiss()
                 cameraPermissionRequestPending = false
+                cameraPermissionDeferred = true
                 showCameraPermissionRecovery()
+                launchPhotoImport()
             }
         }
         val card = object : android.widget.LinearLayout(this) {
@@ -1028,6 +1145,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             handled = true
             cameraPermissionDialog = null
             cameraPermissionRequestPending = false
+            cameraPermissionDeferred = true
             showCameraPermissionRecovery()
         }
         cameraPermissionDialog = dialog
@@ -1036,11 +1154,12 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
 
     private fun showCameraPermissionRecovery() {
         chrome.setReady(false)
+        chrome.setImportOnly(true)
         val canRequest = !getSharedPreferences(CAMERA_PREFERENCES, MODE_PRIVATE)
             .getBoolean(CAMERA_PERMISSION_ASKED, false) ||
             shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)
         chrome.showRecoveryMessage(
-            getString(R.string.status_permission_required),
+            getString(if (canRequest) R.string.status_waiting_permission else R.string.status_permission_required),
             getString(if (canRequest) R.string.permission_allow_camera else R.string.permission_open_settings),
         ) {
             if (canRequest) requestCameraPermission()
@@ -1097,9 +1216,20 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         val generation = ++cameraGeneration
         try {
             val manager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
-            val candidates = manager.cameraIdList.map { id ->
-                id to manager.getCameraCharacteristics(id)
+            val allCandidates = manager.cameraIdList.mapNotNull { id ->
+                runCatching { id to manager.getCameraCharacteristics(id) }
+                    .onFailure { Log.w(LOG_TAG, "Skipping inaccessible camera id=$id", it) }
+                    .getOrNull()
+            }.filter { (_, chars) ->
+                val cfg = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: return@filter false
+                !cfg.getOutputSizes(android.graphics.ImageFormat.PRIVATE).isNullOrEmpty() ||
+                    !cfg.getOutputSizes(android.graphics.ImageFormat.YUV_420_888).isNullOrEmpty()
             }
+            val backwardCompatible = allCandidates.filter { (_, chars) ->
+                val caps = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
+                caps == null || CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_BACKWARD_COMPATIBLE in caps
+            }
+            val candidates = backwardCompatible.ifEmpty { allCandidates }
             availableLensFacings = candidates.mapNotNull {
                 it.second.get(CameraCharacteristics.LENS_FACING)
             }.filter {
@@ -1203,14 +1333,32 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             previewFrameRateBudget = performance.frameRateBudget
             previewOutputShortEdgeLimit = performance.tier.maximumOutputShortEdge
             val budget = stillMemoryBudget()
-            fun plan(format: Int, tier: PreviewQualityTier): StreamPlan? {
+            val cpuBudget = minOf(budget, CPU_FALLBACK_MAX_STILL_PIXELS)
+            var forceSingleSurface = false
+            fun plan(format: Int, tier: PreviewQualityTier, streamBudget: Long): StreamPlan? {
                 val sizes = map.getOutputSizes(format)?.takeIf { it.isNotEmpty() } ?: return null
-                val still = chooseStillSizeCandidates(sizes, budget)
-                if (still.isEmpty()) return null
-                return StreamPlan(chooseEngineSize(sizes, still.first(), tier), still)
+                val still = chooseStillSizeCandidates(sizes, streamBudget)
+                if (still.isNotEmpty()) {
+                    val chosenPreview = chooseEngineSize(sizes, still.first(), tier)
+                    // In CPU YUV fallback, virtual-sensor-grid styles clamp output to min(preview, still).
+                    // Matching still to preview avoids expensive CPU software downsampling for zero extra detail.
+                    val effectiveStill = if (format == android.graphics.ImageFormat.YUV_420_888 &&
+                        selectedStyle.sensorGrid != null
+                    ) listOf(chosenPreview) else still
+                    return StreamPlan(chosenPreview, effectiveStill)
+                }
+                // Extreme transient low-RAM rescue (< 465 MiB availMem): never refuse to open the
+                // camera completely. Fall back to the smallest VGA/low-res stream in single-surface mode.
+                val rescue = sizes.filter { it.width.toLong() * it.height <= 640L * 480L }
+                    .maxByOrNull { it.width.toLong() * it.height }
+                    ?: sizes.minByOrNull { it.width.toLong() * it.height }
+                    ?: return null
+                forceSingleSurface = true
+                return StreamPlan(rescue, listOf(rescue))
             }
-            val gpu = plan(android.graphics.ImageFormat.PRIVATE, performance.tier)
-            val cpu = plan(android.graphics.ImageFormat.YUV_420_888, PreviewQualityTier.LOW)
+            val preferCpu = vulkanCompat.shouldPreferCpuFallback()
+            val cpu = plan(android.graphics.ImageFormat.YUV_420_888, PreviewQualityTier.LOW, cpuBudget)
+            val gpu = if (preferCpu && cpu != null) null else plan(android.graphics.ImageFormat.PRIVATE, performance.tier, budget)
             val primary = checkNotNull(gpu ?: cpu) { "No memory-safe camera stream" }
             stillSizeCandidates = primary.still
             val requestedCaptureSize = primary.still.first()
@@ -1233,7 +1381,9 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             val resources = CameraResources(
                 generation, selectedStyle, primary, cpu,
                 processedPreviewSurface, outputRotation, manager, cameraId, handler,
-                performance.tier, performance.frameRateBudget, preferCpuFallback = gpu == null,
+                performance.tier, performance.frameRateBudget,
+                preferCpuFallback = gpu == null,
+                singleSurfaceMode = forceSingleSurface,
             )
             Log.i(LOG_TAG, "Preview configuration camera=$cameraId tier=${performance.tier} input=${size.width}x${size.height} output=${outputSize.width}x${outputSize.height} fps=${performance.frameRateBudget}")
             cameraResources = resources
@@ -1282,14 +1432,16 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         val memoryInfo = runCatching {
             ActivityManager.MemoryInfo().also(memory::getMemoryInfo)
         }.getOrNull()
-        val deviceBudget = StillCaptureBudget.maximumPixels(
+        val rawBudget = StillCaptureBudget.maximumPixels(
             memoryClassMb = memory.memoryClass,
             lowRamDevice = memory.isLowRamDevice,
             availableMemoryBytes = memoryInfo?.availMem,
             lowMemory = memoryInfo?.lowMemory == true,
             configuredMaximum = MAXIMUM_STILL_PIXELS,
         )
-        Log.i(LOG_TAG, "Still memory ceiling pixels=$deviceBudget available_bytes=${memoryInfo?.availMem ?: -1L} low_memory=${memoryInfo?.lowMemory}")
+        // 32-bit armeabi-v7a processes have a bounded virtual address space; keep still buffers <= 3.2 MP.
+        val deviceBudget = if (android.os.Process.is64Bit()) rawBudget else minOf(rawBudget, 3_200_000L)
+        Log.i(LOG_TAG, "Still memory ceiling pixels=$deviceBudget is64bit=${android.os.Process.is64Bit()} available_bytes=${memoryInfo?.availMem ?: -1L} low_memory=${memoryInfo?.lowMemory}")
         return deviceBudget
     }
 
@@ -1344,8 +1496,9 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                 var acceptedIndex = startIndex
                 for (index in startIndex until resources.plan.still.size) {
                     if (!isCurrent(resources)) return@lifecycle
-                    val captureSize = resources.plan.still[index]
+                    val captureSize = if (resources.singleSurfaceMode) resources.plan.preview else resources.plan.still[index]
                     try {
+                        if (!resources.preferCpuFallback) vulkanCompat.beginVulkanAttempt()
                         val grid = sensorGrid(resources.style, resources.plan.preview, captureSize)
                         val candidate = PhyToyCameraSession.open(
                             context = engineContext,
@@ -1365,6 +1518,8 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                             // Native fallback created readers using PRIVATE dimensions.
                             // Recreate them with sizes advertised for YUV before opening Camera2.
                             candidate.close()
+                            vulkanCompat.clearInflightAttemptIfUnverified()
+                            vulkanCompat.tripRuntimeFallback(persist = false)
                             checkNotNull(resources.cpu) { "No safe YUV stream for CPU fallback" }
                             resources.preferCpuFallback = true
                             enqueueEngineCreation(resources, 0, existingCamera)
@@ -1374,9 +1529,10 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                         acceptedIndex = index
                         break
                     } catch (error: Throwable) {
+                        if (!resources.preferCpuFallback) vulkanCompat.clearInflightAttemptIfUnverified()
                         lastFailure = error
                         Log.w(LOG_TAG,
-                            "Engine rejected PRIVATE still ${captureSize.width}x${captureSize.height}; trying a smaller stream",
+                            "Engine rejected ${if (resources.preferCpuFallback) "YUV" else "PRIVATE"} still ${captureSize.width}x${captureSize.height}; trying a smaller stream",
                             error)
                     }
                 }
@@ -1415,7 +1571,8 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                     }
                     engineSize = resources.plan.preview
                     stillSizeCandidates = resources.plan.still
-                    Log.i(LOG_TAG, "Active camera input cpu=${engine.isCpuFallback} preview=${resources.plan.preview} still=${resources.plan.still[index]} output=$captureSize")
+                    activeSingleSurfaceMode = resources.singleSurfaceMode
+                    Log.i(LOG_TAG, "Active camera input cpu=${engine.isCpuFallback} singleSurface=${resources.singleSurfaceMode} preview=${resources.plan.preview} still=${resources.plan.still[index]} output=$captureSize")
                     stillSize = captureSize
                     stillSizeCandidateIndex = index
                     resources.stillIndex = index
@@ -1540,8 +1697,13 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
     ) {
         if (!isCurrent(resources) || resources.camera !== camera || resources.engine !== engine) return
         try {
+            val targetSurfaces = if (resources.singleSurfaceMode) {
+                listOf(engine.inputSurface)
+            } else {
+                listOf(engine.inputSurface, engine.stillCaptureSurface)
+            }
             camera.createCaptureSession(
-                listOf(engine.inputSurface, engine.stillCaptureSurface),
+                targetSurfaces,
                 object : CameraCaptureSession.StateCallback() {
                     override fun onConfigured(session: CameraCaptureSession) {
                         CameraLifecycleQueue.execute {
@@ -1630,6 +1792,11 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             Log.w(LOG_TAG, "All PRIVATE still streams rejected by Camera2; falling back to YUV_420_888 CPU pipeline")
             resources.preferCpuFallback = true
             enqueueEngineCreation(resources, startIndex = 0, existingCamera = camera)
+        } else if (nextIndex >= resources.plan.still.size && !resources.singleSurfaceMode) {
+            // LEGACY/LIMITED Camera2 HALs may reject dual-surface sessions; retry with a single preview surface.
+            Log.w(LOG_TAG, "Dual-surface Camera2 sessions rejected; falling back to single-surface compatibility mode")
+            resources.singleSurfaceMode = true
+            enqueueEngineCreation(resources, startIndex = resources.plan.still.lastIndex.coerceAtLeast(0), existingCamera = camera)
         } else {
             enqueueEngineCreation(resources, nextIndex, existingCamera = camera)
         }
@@ -1774,6 +1941,9 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         (controls?.cropRegion ?: currentCropRegion)?.let { builder.set(CaptureRequest.SCALER_CROP_REGION, it) }
     }
 
+    private fun isDoubleTapFlipActive(): Boolean =
+        cameraSettings.doubleTapFlip && !retroVideoRecorder.isRecording() && availableLensFacings.size > 1
+
     private fun handlePreviewTouch(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             gestureBlocked = !cameraReady || captureInProgress || reviewVisible
@@ -1784,6 +1954,9 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             return true
         }
         scaleGestureDetector.onTouchEvent(event)
+        if (isDoubleTapFlipActive()) {
+            previewTapDetector.onTouchEvent(event)
+        }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 gestureStartX = event.x
@@ -1800,7 +1973,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                 if (event.pointerCount == 1 && !scaleGestureDetector.isInProgress && !gestureUsedPinch && !gestureUsedSwipe) {
                     val horizontalDistance = event.x - gestureStartX
                     val verticalDistance = gestureStartY - event.y
-                    val edgeExclusion = 20f * resources.displayMetrics.density
+                    val edgeExclusion = 28f * resources.displayMetrics.density
                     val swipeThreshold = maxOf(48f * resources.displayMetrics.density, previewTouchSlop * 2.5f)
                     val startedNearEdge = gestureStartX < edgeExclusion || gestureStartX > preview.width - edgeExclusion
                     if (!gestureAdjustedExposure &&
@@ -1824,12 +1997,14 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                         setExposureCompensationIndex(
                             gestureStartExposureIndex +
                                 (verticalDistance / pixelsPerStep).roundToInt(),
+                            showHud = true,
                         )
                     }
                 }
             }
 
             MotionEvent.ACTION_CANCEL -> {
+                chrome.scheduleHideEvHud()
                 gestureBlocked = false
                 gestureAdjustedExposure = false
                 gestureUsedPinch = false
@@ -1837,48 +2012,38 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             }
 
             MotionEvent.ACTION_UP -> {
+                if (gestureAdjustedExposure) chrome.scheduleHideEvHud()
                 val tap = !gestureUsedPinch &&
                     !gestureAdjustedExposure &&
                     !gestureUsedSwipe &&
                     abs(event.x - gestureStartX) <= previewTouchSlop &&
                     abs(event.y - gestureStartY) <= previewTouchSlop
-                if (tap) {
+                // When doubleTapFlip is enabled, previewTapDetector dispatches confirmed single-tap vs double-tap without false focus.
+                if (tap && !isDoubleTapFlipActive()) {
                     preview.performClick()
-                    if (countdownRemaining > 0) {
+                    if (countdownRunnable != null) {
                         cancelCountdown(silent = false)
                         return true
                     }
-                    val now = SystemClock.elapsedRealtime()
-                    val doubleTapDist = 48f * resources.displayMetrics.density
-                    val isDoubleTap = !retroVideoRecorder.isRecording() &&
-                        availableLensFacings.size > 1 &&
-                        (now - lastTapUpMillis) in 1L..280L &&
-                        abs(event.x - lastTapUpX) <= doubleTapDist &&
-                        abs(event.y - lastTapUpY) <= doubleTapDist
-                    if (isDoubleTap) {
-                        lastTapUpMillis = 0L
-                        switchCamera()
-                    } else {
-                        lastTapUpMillis = now
-                        lastTapUpX = event.x
-                        lastTapUpY = event.y
-                        focusAt(event.x, event.y)
-                    }
+                    focusAt(event.x, event.y)
                 }
             }
         }
         return true
     }
 
-    private fun setExposureCompensationIndex(index: Int) {
+    private fun setExposureCompensationIndex(index: Int, showHud: Boolean = false) {
         if (!cameraReady || captureInProgress || reviewVisible) return
         val clamped = index.coerceIn(
             exposureCompensationRange.lower,
             exposureCompensationRange.upper,
         )
+        val ev = clamped * exposureCompensationStep
+        if (showHud) {
+            chrome.showEvHud(ev, clamped, exposureCompensationRange.lower, exposureCompensationRange.upper)
+        }
         if (clamped == exposureCompensationIndex) return
         exposureCompensationIndex = clamped
-        val ev = clamped * exposureCompensationStep
         chrome.setExposureCompensation(ev, true)
         requestCameraControlUpdate()
         Log.i(LOG_TAG, "Camera2 exposure compensation changed index=$clamped ev=$ev")
@@ -1995,7 +2160,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
 
     private fun stepCameraStyle(delta: Int) {
         if (captureInProgress || cameraOpening || previewStyleTransition.isRunning || review.isShowing()) return
-        val styles = CameraStyle.entries
+        val styles = chrome.orderedStyles()
         val currentIdx = styles.indexOf(selectedStyle).coerceAtLeast(0)
         val nextIdx = (currentIdx + delta).coerceIn(0, styles.lastIndex)
         if (nextIdx != currentIdx) switchStyle(styles[nextIdx])
@@ -2011,7 +2176,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         }
         chrome.setTimerSeconds(timerSeconds)
         chrome.showMessage(
-            if (timerSeconds > 0) ToviStrings.timerArmed(timerSeconds) else ToviStrings.timerOff(),
+            chrome.timerDescription(timerSeconds),
             true,
         )
     }
@@ -2046,7 +2211,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         countdownRemaining = 0
         if (::chrome.isInitialized) {
             chrome.clearCountdown()
-            if (!silent) chrome.showMessage(ToviStrings.timerCancelled(), true)
+            if (!silent) chrome.showMessage(chrome.timerDescription(0), true)
         }
         return true
     }
@@ -2091,26 +2256,67 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         clearTouchFocusForControlChange()
         chrome.setFocusMode(currentFocusMode)
         requestCameraControlUpdate()
-        chrome.showMessage(ToviStrings.focusModeHint(currentFocusMode), true)
+        val focusHintRes = when (currentFocusMode) {
+            CameraFocusMode.AUTO -> R.string.focus_mode_auto_hint
+            CameraFocusMode.DISTANT -> R.string.focus_mode_distant_hint
+            CameraFocusMode.MACRO -> R.string.focus_mode_macro_hint
+        }
+        chrome.showMessage(getString(focusHintRes), true)
         Log.i(LOG_TAG, "Toy focus mode changed to $currentFocusMode (minDiopters=$minimumFocusDistance)")
     }
 
-    private fun toggleRetroVideo() {
+    private fun exportAccess(video: Boolean = false, conversion: Boolean = false) = ExportAccess.resolve(
+        pro = isProFeatureUnlocked(), unlocked = billing.isUnlocked(selectedStyle),
+        effects = cameraSettings.retroFrameMode != RetroFrameMode.NONE || cameraSettings.lightLeakEnabled,
+        video = video, conversion = conversion,
+        photosLeft = proTrials?.remainingPhotos() ?: 0, videosLeft = proTrials?.remainingVideos() ?: 0,
+    )
+
+    private fun setEffects(frame: RetroFrameMode, leak: Boolean, stamp: DateStampMode) {
+        cameraSettings = cameraSettings.copy(retroFrameMode = frame, lightLeakEnabled = leak, dateStampMode = stamp)
+        settingsStore.update(cameraSettings)
+        chrome.display.setDateStampMode(stamp)
+        chrome.setRetroFxState(frame, leak, stamp)
+        retroFrameOverlay.invalidate()
+        updateBillingUi()
+    }
+
+    private fun allowExport(access: ExportAccess, retryWithoutFx: () -> Unit): Boolean {
+        val reason = access.blocker ?: return true
+        if (reason == PurchaseSource.DARKROOM) {
+            chrome.fxDock.showChoice(getString(R.string.fx_limit), getString(R.string.without_fx), {
+                setEffects(RetroFrameMode.NONE, false, cameraSettings.dateStampMode)
+                retryWithoutFx()
+            }, getString(R.string.purchase_all_title)) { openPurchase(selectedStyle, reason) }
+        } else {
+            openPurchase(selectedStyle, reason)
+        }
+        return false
+    }
+
+    private fun trialLabel(access: ExportAccess): String = when (access.trial) {
+        Trial.NONE -> ""
+        Trial.PHOTO -> getString(R.string.photos_left, access.remaining)
+        Trial.VIDEO -> getString(R.string.videos_left, access.remaining)
+    }
+
+    private fun toggleRetroVideo() = recordVideo(confirmed = false)
+
+    private fun recordVideo(confirmed: Boolean) {
         cancelCountdown(silent = true)
         if (retroVideoRecorder.isRecording()) {
             retroVideoRecorder.stop()
             return
         }
         if (!cameraReady || captureInProgress || reviewVisible) return
-        if (!billing.isUnlocked(selectedStyle)) {
-            openPurchase(selectedStyle)
-            return
-        }
-        val usesProDarkroom = cameraSettings.retroFrameMode != RetroFrameMode.NONE || cameraSettings.lightLeakEnabled
-        val proUnlocked = isProFeatureUnlocked()
-        if (usesProDarkroom && !proUnlocked && (proTrials?.remainingDarkroomShots() ?: 0) <= 0) {
-            chrome.showMessage(ToviStrings.darkroomTrialsExhausted(), true)
-            openPurchase(CameraStyle.CCD_2003)
+        val access = exportAccess(video = true)
+        if (!allowExport(access) { recordVideo(confirmed = false) }) return
+        if (!confirmed && access.trial == Trial.VIDEO) {
+            chrome.fxDock.showChoice(
+                getString(R.string.live_video) + " · " + trialLabel(access),
+                getString(R.string.record_trial), { recordVideo(confirmed = true) },
+                getString(R.string.settings_cancel),
+            ) {}
             return
         }
         val recordStyle = selectedStyle
@@ -2119,6 +2325,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         val generation = cameraGeneration
         val portrait = resources.configuration.orientation != Configuration.ORIENTATION_LANDSCAPE
         chrome.setVideoRecording(true, 0)
+        if (access.trial == Trial.NONE) chrome.showMessage(getString(R.string.live_video), true)
         retroVideoRecorder.start(
             engineProvider = { engineSession },
             portrait = portrait,
@@ -2147,16 +2354,16 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                     }.onFailure { err ->
                         Log.w(LOG_TAG, "Video saved but local video library index could not be persisted", err)
                     }
-                    if (usesProDarkroom && !proUnlocked) {
-                        proTrials?.consumeDarkroomShot()
-                    }
+                    proTrials?.consume(access.trial)
                 }
                 mainHandler.post {
                     if (isDestroyed) return@post
                     chrome.setVideoRecording(false, 0)
+                    updateBillingUi()
                     result.onSuccess { saved ->
                         chrome.showVideoSavedBanner(
-                            text = getString(R.string.toy_video_saved, saved.durationSeconds),
+                            text = getString(R.string.toy_video_saved, saved.durationSeconds) +
+                                if (access.trial == Trial.VIDEO) " · " + trialLabel(exportAccess(video = true)) else "",
                             onPlay = { openVideo(saved.uri) },
                             onShare = { shareVideo(saved.uri, saved.displayName) },
                         )
@@ -2334,30 +2541,15 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             retroVideoRecorder.stop()
             return
         }
-        if (!bypassTimer && countdownRemaining > 0) {
+        if (!bypassTimer && countdownRunnable != null) {
             cancelCountdown(silent = false)
             return
         }
-        val unlocked = billing.isUnlocked(selectedStyle)
-        val usingCameraTrial = BuildConfig.HAS_IN_APP_PURCHASES && !unlocked &&
-            (proTrials?.remainingCameraShots() ?: 0) > 0
-        val usesProDarkroom = cameraSettings.retroFrameMode != RetroFrameMode.NONE || cameraSettings.lightLeakEnabled
-        val proUnlocked = isProFeatureUnlocked()
-        Log.i(LOG_TAG, "Capture action style=${selectedStyle.name} unlocked=$unlocked trial=$usingCameraTrial ready=$cameraReady capturing=$captureInProgress browsing=$reviewVisible")
-        if (captureInProgress || reviewVisible) return
-        // Enforce access in the capture entry point, allowing limited no-watermark Pro trials.
-        // Opening an unlock page does not require an active Camera2 session.
-        if (!unlocked && !usingCameraTrial) {
-            openPurchase(selectedStyle)
-            return
-        }
-        if (usesProDarkroom && !proUnlocked && (proTrials?.remainingDarkroomShots() ?: 0) <= 0) {
-            chrome.showMessage(ToviStrings.darkroomTrialsExhausted(), true)
-            openPurchase(CameraStyle.CCD_2003)
-            return
-        }
-        val captureOriginal = cameraSettings.keepOriginal && proUnlocked
-        if (!cameraReady) return
+        if (captureInProgress || reviewVisible || !cameraReady) return
+        val access = exportAccess()
+        if (!allowExport(access) { capturePhoto(bypassTimer) }) return
+        val usingCameraTrial = access.trial == Trial.PHOTO && !billing.isUnlocked(selectedStyle)
+        val captureOriginal = cameraSettings.keepOriginal && isProFeatureUnlocked()
         if (!bypassTimer && timerSeconds > 0) {
             startCountdownCapture(timerSeconds)
             return
@@ -2412,6 +2604,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                     "Profile hot-swap did not complete cleanly before capture"
                 }
                 val metadataCollector = StillCaptureMetadataCollector(captureMetadata)
+                val singleSurface = activeSingleSurfaceMode
                 val frame = try {
                     val threeA = awaitCapture3A(camera, cameraSession, generation, captureControls)
                     check(threeA.canCapture) {
@@ -2422,18 +2615,44 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                             chrome.capturePhase("EXP")
                         }
                     }
-                    engine.captureStillFrame(
-                        timeoutMillis = CAPTURE_TIMEOUT_MILLIS,
-                        captureOriginal = captureOriginal,
-                    ) {
-                        submitStillCapture(
-                            camera,
-                            cameraSession,
-                            generation,
-                            lock3A = threeA.status == Camera3AController.Status.READY,
-                            metadataCollector = metadataCollector,
-                            controls = captureControls,
-                        )
+                    if (singleSurface) {
+                        mainHandler.post {
+                            if (isDestroyed || !activityResumed || generation != cameraGeneration || !captureInProgress) return@post
+                            chrome.flashCapture()
+                            if (captureControls.soundEnabled) runCatching { shutterSound?.play(MediaActionSound.SHUTTER_CLICK) }
+                        }
+                        engine.captureNextFrame(timeoutMillis = CAPTURE_TIMEOUT_MILLIS)
+                    } else {
+                        try {
+                            engine.captureStillFrame(
+                                timeoutMillis = CAPTURE_TIMEOUT_MILLIS,
+                                captureOriginal = captureOriginal,
+                            ) {
+                                submitStillCapture(
+                                    camera,
+                                    cameraSession,
+                                    generation,
+                                    lock3A = threeA.status == Camera3AController.Status.READY,
+                                    metadataCollector = metadataCollector,
+                                    controls = captureControls,
+                                )
+                            }
+                        } catch (stillError: Throwable) {
+                            // If a device HAL fails/times out on TEMPLATE_STILL_CAPTURE or Vulkan high-res
+                            // readback while the live preview session is still healthy, rescue the shot via
+                            // the live processed preview frame instead of failing the user's capture.
+                            if (generation != cameraGeneration || engineSession !== engine || isDestroyed) {
+                                throw stillError
+                            }
+                            Log.w(LOG_TAG, "High-res still capture failed; rescuing via processed preview frame", stillError)
+                            restorePreviewAfterCapture(camera, cameraSession, generation)
+                            mainHandler.post {
+                                if (isDestroyed || !activityResumed || generation != cameraGeneration || !captureInProgress) return@post
+                                chrome.flashCapture()
+                                if (captureControls.soundEnabled) runCatching { shutterSound?.play(MediaActionSound.SHUTTER_CLICK) }
+                            }
+                            engine.captureNextFrame(timeoutMillis = CAPTURE_TIMEOUT_MILLIS)
+                        }
                     }
                 } finally {
                     restorePreviewAfterCapture(camera, cameraSession, generation)
@@ -2458,6 +2677,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                     cameraSettings.lightLeakEnabled,
                     brandName = brandWordmark,
                     isoLabel = captureIsoLabel,
+                    trial = usingCameraTrial,
                 )
                 val saved = savedResult.photo
                 runCatching {
@@ -2468,8 +2688,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                     Log.w(LOG_TAG, "Photo saved but local gallery index threw", err)
                 }
                 // Consume trials immediately on the worker thread once the photo is on disk.
-                val remainingCameraTrials = if (usingCameraTrial) proTrials?.consumeCameraShot() ?: -1 else -1
-                val remainingDarkroomTrials = if (usesProDarkroom && !proUnlocked) proTrials?.consumeDarkroomShot() ?: -1 else -1
+                val remainingCameraTrials = proTrials?.consume(access.trial) ?: -1
                 val libraryPhotos = if (reviewAfterCapture) runCatching { photoLibrary.list() }.getOrDefault(emptyList()) else emptyList()
                 val thumbnail = savedResult.thumbnail
                 val reviewBitmap = savedResult.review
@@ -2484,29 +2703,11 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                     chrome.finishCapture()
                     captureInProgress = false
                     if (cameraReady && generation == cameraGeneration) chrome.setReady(true)
-                    if (usingCameraTrial) {
-                        lastTrialPhotoUri = saved.uri
-                        lastTrialStyle = captureStyle
-                    }
                     val trialMessage = when {
-                        usingCameraTrial && remainingCameraTrials > 0 -> ToviStrings.pick(
-                            "PRO 试用成片已保存（无水印 · 剩余 $remainingCameraTrials 次）",
-                            "PRO 체험 사진 저장됨 (워터마크 없음 · ${remainingCameraTrials}회 남음)",
-                            "PRO 試写を保存しました（透かしなし · 残り $remainingCameraTrials 回）",
-                            "Pro trial saved (no watermark · $remainingCameraTrials left)",
-                        )
-                        usingCameraTrial && remainingCameraTrials == 0 -> ToviStrings.pick(
-                            "PRO 免费试用已用完 · 一次买断永久解锁全部相机与暗房",
-                            "무료 PRO 체험 완료 · 평생 1회 구매로 모든 카메라 잠금 해제",
-                            "PRO 無料試写を使い切りました · 買い切りで全機種を永久解除",
-                            "Free Pro trials complete · Unlock all cameras & Darkroom forever",
-                        )
-                        usesProDarkroom && !proUnlocked && remainingDarkroomTrials >= 0 -> ToviStrings.pick(
-                            "暗房精修已保存（剩余试用 $remainingDarkroomTrials 次）",
-                            "다크룸 효과 저장됨 (${remainingDarkroomTrials}회 체험 남음)",
-                            "暗室エフェクト保存済み（残り $remainingDarkroomTrials 回）",
-                            "Darkroom FX saved ($remainingDarkroomTrials free saves left)",
-                        )
+                        captureOriginal && !savedResult.originalSaved -> getString(R.string.original_failed)
+                        remainingCameraTrials == 0 -> getString(R.string.trial_last)
+                        remainingCameraTrials > 0 -> getString(R.string.camera_saved_short) + " · " +
+                            getString(R.string.photos_left, remainingCameraTrials)
                         else -> null
                     }
                     // Saving an already exposed frame may finish after Home or a
@@ -2515,35 +2716,16 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                         reviewPhoto = saved
                         reviewPhotos = listOf(saved) + libraryPhotos.filterNot { it.uri == saved.uri }
                         updatePhotoNavigation()
-                        review.show(reviewBitmap, saved)
-                        if (usingCameraTrial && !isProFeatureUnlocked()) {
-                            review.showProTrialBanner(
-                                ToviStrings.reviewTrialBanner(captureStyle.uiName(this), remainingCameraTrials.coerceAtLeast(0)),
-                            ) { openPurchase(captureStyle) }
+                        review.show(reviewBitmap, saved, fromCapture = true)
+                        updateReviewTrial()
+                        if (trialMessage != null) {
+                            Toast.makeText(this, trialMessage, Toast.LENGTH_LONG).show()
                         }
-                        Toast.makeText(
-                            this,
-                            trialMessage ?: getString(R.string.camera_saved_short),
-                            if (trialMessage != null) Toast.LENGTH_LONG else Toast.LENGTH_SHORT,
-                        ).show()
                     } else {
                         reviewBitmap.recycle()
                         if (activityResumed && generation == cameraGeneration) {
-                            if (usingCameraTrial && !isProFeatureUnlocked()) {
-                                chrome.showActionBanner(
-                                    text = trialMessage.orEmpty(),
-                                    primaryLabel = ToviStrings.unlockProShort(),
-                                    onPrimary = { openPurchase(captureStyle) },
-                                    secondaryLabel = ToviStrings.viewShort(),
-                                    onSecondary = { openPhoto(saved) },
-                                )
-                            } else {
-                                chrome.showMessage(
-                                    trialMessage ?: getString(
-                                        R.string.photo_saved, saved.styleName, saved.width, saved.height,
-                                    ),
-                                    true,
-                                )
+                            chrome.showSavedNotice(trialMessage ?: getString(R.string.camera_saved_short)) {
+                                openPhoto(saved)
                             }
                         }
                     }
@@ -2728,7 +2910,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                     mainHandler.post {
                         if (isDestroyed || !activityResumed || generation != cameraGeneration || !captureInProgress) return@post
                         chrome.flashCapture()
-                        if (controls.soundEnabled) shutterSound.play(MediaActionSound.SHUTTER_CLICK)
+                        if (controls.soundEnabled) runCatching { shutterSound?.play(MediaActionSound.SHUTTER_CLICK) }
                     }
                 }
                 override fun onCaptureCompleted(
@@ -2777,11 +2959,23 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         flashMode = currentFlashMode,
     )
 
+    private fun updateReviewTrial() {
+        val saved = review.currentPhoto
+        val style = saved?.style
+        if (style == null || !saved.trial || billing.isUnlocked(style) || !BuildConfig.HAS_IN_APP_PURCHASES) {
+            review.clearProTrialBanner()
+            return
+        }
+        review.showProTrialBanner(
+            style.uiName(this) + " · " + getString(R.string.photos_left, proTrials?.remainingPhotos() ?: 0) + " ›",
+        ) { if (!billing.isUnlocked(style)) openPurchase(style, PurchaseSource.REVIEW) }
+    }
+
     private fun openPhoto(saved: PhotoStore.SavedPhoto, navigation: Boolean = false) {
         if (captureInProgress) return
         if (review.isShowing() && !navigation) return
         if (!navigation) {
-            reviewPhotos = gallery.photos().ifEmpty { listOf(saved) }
+            reviewPhotos = if (gallery.isShowing()) gallery.photos() else listOf(saved)
             if (reviewPhotos.none { it.uri == saved.uri }) reviewPhotos = listOf(saved) + reviewPhotos
         }
         reviewPhoto = saved
@@ -2793,7 +2987,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         reviewCancellation?.cancel()
         val cancellation = CancellationSignal()
         reviewCancellation = cancellation
-        val loadHistory = reviewPhotos.size <= 1
+        val loadHistory = !gallery.isShowing() && reviewPhotos.size <= 1
         reviewLoad = reviewExecutor.submit {
             if (Thread.currentThread().isInterrupted) return@submit
             val history = if (loadHistory) runCatching { photoLibrary.list() }.getOrNull() else null
@@ -2818,12 +3012,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                         if (photos.any { it.uri == saved.uri }) photos else listOf(saved) + photos
                     }
                     review.show(bitmap, saved)
-                    if (!isProFeatureUnlocked() && saved.uri == lastTrialPhotoUri) {
-                        val trialStyle = lastTrialStyle ?: CameraStyle.CCD_2003
-                        review.showProTrialBanner(
-                            ToviStrings.reviewTrialBanner(trialStyle.uiName(this), proTrials?.remainingCameraShots() ?: 0),
-                        ) { openPurchase(trialStyle) }
-                    }
+                    updateReviewTrial()
                     updatePhotoNavigation()
                     review.setBusy(pendingDeletePhoto != null)
                 } else {
@@ -2845,8 +3034,10 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
 
     private fun navigatePhoto(direction: Int) {
         val index = reviewPhotos.indexOfFirst { it.uri == reviewPhoto?.uri }
-        val target = index + direction
-        if (index >= 0 && target in reviewPhotos.indices) openPhoto(reviewPhotos[target], navigation = true)
+        if (index < 0) return
+        val next = reviewPhotos.getOrNull(index + direction) ?: return
+        if (gallery.isShowing()) reviewPhotos = gallery.photos()
+        openPhoto(next, navigation = true)
     }
 
     private fun sharePhoto(saved: PhotoStore.SavedPhoto) {
@@ -2872,16 +3063,21 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                         pendingDeletePhoto = null
                         pendingDeleteConsent = false
                         review.setBusy(false)
-                        val oldIndex = reviewPhotos.indexOfFirst { it.uri == saved.uri }.coerceAtLeast(0)
-                        reviewPhotos = reviewPhotos.filterNot { it.uri == saved.uri }
+                        val oldIndex = reviewPhotos.indexOfFirst { it.uri == saved.uri || it.original?.uri == saved.uri }
+                        val previous = reviewPhotos.getOrNull(oldIndex)
+                        val survivor = previous?.afterDeletion(saved.uri)
+                        PhotoFavorites(this).onDeleted(saved.uri, survivor?.uri)
                         gallery.removePhoto(saved.uri)
+                        reviewPhotos = if (gallery.isShowing()) gallery.photos()
+                            else reviewPhotos.mapNotNull { it.afterDeletion(saved.uri) }
                         if (lastSavedPhoto?.uri == saved.uri) {
                             lastSavedPhoto = null
                             chrome.clearThumbnail()
                             restoreLastThumbnail()
                         }
-                        if (reviewPhoto?.uri == saved.uri) {
-                            val next = reviewPhotos.getOrNull(oldIndex.coerceAtMost(reviewPhotos.lastIndex))
+                        if (reviewPhoto?.uri == saved.uri || reviewPhoto?.original?.uri == saved.uri) {
+                            val next = reviewPhotos.firstOrNull { it.uri == survivor?.uri }
+                                ?: reviewPhotos.getOrNull(oldIndex.coerceAtMost(reviewPhotos.lastIndex))
                             if (next != null) openPhoto(next, navigation = true) else review.dismiss()
                         }
                         Toast.makeText(this, R.string.photo_deleted, Toast.LENGTH_SHORT).show()
@@ -2944,9 +3140,148 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         }
     }
 
+    private fun deletePhotosBatch(targets: List<PhotoStore.SavedPhoto>) {
+        if (targets.isEmpty() || captureInProgress || pendingBatchDeletePhotos.isNotEmpty()) return
+        val allUris = targets.flatMap { listOfNotNull(it.uri, it.original?.uri) }.distinct()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                pendingBatchDeletePhotos = targets
+                val sender = android.provider.MediaStore.createDeleteRequest(contentResolver, allUris).intentSender
+                @Suppress("DEPRECATION")
+                startIntentSenderForResult(sender, BATCH_PHOTO_DELETE_REQUEST, null, 0, 0, 0)
+                return
+            } catch (err: Exception) {
+                Log.w(LOG_TAG, "Batch delete request failed; falling back to per-item delete", err)
+                pendingBatchDeletePhotos = emptyList()
+            }
+        }
+        photoExecutor.execute {
+            val deleted = mutableListOf<Uri>()
+            targets.forEach { photo ->
+                if (photoStore.delete(photo) is PhotoStore.DeleteResult.Deleted) {
+                    photoLibrary.remove(photo.uri)
+                    deleted += photo.uri
+                }
+                photo.original?.let { orig ->
+                    if (photoStore.delete(orig) is PhotoStore.DeleteResult.Deleted) {
+                        photoLibrary.remove(orig.uri)
+                        deleted += orig.uri
+                    }
+                }
+            }
+            mainHandler.post {
+                if (isDestroyed) return@post
+                finishBatchPhotoDeletion(deleted)
+            }
+        }
+    }
+
+    private fun finishBatchPhotoDeletion(deletedUris: List<Uri>) {
+        if (deletedUris.isEmpty()) {
+            gallery.showMessage(getString(R.string.photo_delete_failed))
+            return
+        }
+        val favorites = PhotoFavorites(this)
+        deletedUris.forEach { uri ->
+            favorites.onDeleted(uri, null)
+            gallery.removePhoto(uri)
+            if (lastSavedPhoto?.uri == uri) {
+                lastSavedPhoto = null
+                chrome.clearThumbnail()
+            }
+        }
+        if (lastSavedPhoto == null) restoreLastThumbnail()
+        gallery.exitSelectionMode()
+        gallery.showMessage(getString(R.string.photo_deleted))
+    }
+
+    private fun deleteVideosBatch(targets: List<VideoLibrary.Entry>) {
+        if (targets.isEmpty() || captureInProgress || pendingBatchDeleteVideos.isNotEmpty()) return
+        val uris = targets.map { it.uri }.distinct()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                pendingBatchDeleteVideos = targets
+                val sender = android.provider.MediaStore.createDeleteRequest(contentResolver, uris).intentSender
+                @Suppress("DEPRECATION")
+                startIntentSenderForResult(sender, BATCH_VIDEO_DELETE_REQUEST, null, 0, 0, 0)
+                return
+            } catch (err: Exception) {
+                Log.w(LOG_TAG, "Batch video delete request failed; falling back", err)
+                pendingBatchDeleteVideos = emptyList()
+            }
+        }
+        photoExecutor.execute {
+            val deleted = targets.filter { videoLibrary.delete(it) is VideoLibrary.DeleteResult.Deleted }.map { it.uri }
+            mainHandler.post {
+                if (isDestroyed) return@post
+                finishBatchVideoDeletion(deleted)
+            }
+        }
+    }
+
+    private fun finishBatchVideoDeletion(deletedUris: List<Uri>) {
+        if (deletedUris.isEmpty()) {
+            gallery.showMessage(getString(R.string.photo_delete_failed))
+            return
+        }
+        deletedUris.forEach { uri -> gallery.removeVideo(uri) }
+        gallery.exitSelectionMode()
+        gallery.showMessage(getString(R.string.photo_deleted))
+    }
+
+    private fun shareVideosBatch(targets: List<VideoLibrary.Entry>) {
+        if (targets.isEmpty()) return
+        if (targets.size == 1) {
+            shareVideo(targets.first().uri, targets.first().displayName)
+            return
+        }
+        val uris = ArrayList(targets.map { it.uri })
+        val clip = android.content.ClipData.newUri(contentResolver, getString(R.string.gallery_title), uris.first())
+        uris.drop(1).forEach { clip.addItem(android.content.ClipData.Item(it)) }
+        val share = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = "video/mp4"
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            clipData = clip
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        runCatching {
+            startActivity(Intent.createChooser(share, getString(R.string.gallery_share_video_title)))
+        }.onFailure {
+            gallery.showMessage(getString(R.string.photo_share_failed))
+        }
+    }
+
     @Deprecated("Activity result bridge supports the minimum Android version")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == BATCH_PHOTO_DELETE_REQUEST) {
+            val pending = pendingBatchDeletePhotos
+            pendingBatchDeletePhotos = emptyList()
+            if (resultCode == RESULT_OK && pending.isNotEmpty()) {
+                val uris = pending.flatMap { listOfNotNull(it.uri, it.original?.uri) }.distinct()
+                photoExecutor.execute {
+                    uris.forEach { photoLibrary.remove(it) }
+                    mainHandler.post { if (!isDestroyed) finishBatchPhotoDeletion(uris) }
+                }
+            } else if (pending.isNotEmpty()) {
+                gallery.showMessage(getString(R.string.photo_delete_cancelled))
+            }
+            return
+        }
+        if (requestCode == BATCH_VIDEO_DELETE_REQUEST) {
+            val pending = pendingBatchDeleteVideos
+            pendingBatchDeleteVideos = emptyList()
+            if (resultCode == RESULT_OK && pending.isNotEmpty()) {
+                val uris = pending.map { it.uri }.distinct()
+                photoExecutor.execute {
+                    pending.forEach { videoLibrary.remove(it.uri) }
+                    mainHandler.post { if (!isDestroyed) finishBatchVideoDeletion(uris) }
+                }
+            } else if (pending.isNotEmpty()) {
+                gallery.showMessage(getString(R.string.photo_delete_cancelled))
+            }
+            return
+        }
         if (requestCode == PHOTO_IMPORT_REQUEST) {
             val uri = data?.data
             if (resultCode == RESULT_OK && uri != null) importAndDevelopPhoto(uri)
@@ -2978,40 +3313,33 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
 
     private fun launchPhotoImport() {
         if (captureInProgress || retroVideoRecorder.isRecording()) return
-        if (BuildConfig.HAS_IN_APP_PURCHASES && !billing.isUnlocked(selectedStyle) &&
-            (proTrials?.remainingCameraShots() ?: 0) <= 0
-        ) {
-            openPurchase(selectedStyle)
-            return
-        }
-        val proUnlocked = isProFeatureUnlocked()
-        val videoTrialsLeft = if (BuildConfig.HAS_IN_APP_PURCHASES && !proUnlocked) {
-            proTrials?.remainingVideoImports() ?: 0
-        } else 0
-        val usesCameraTrial = BuildConfig.HAS_IN_APP_PURCHASES && !billing.isUnlocked(selectedStyle)
-        val usesDarkroomTrial = BuildConfig.HAS_IN_APP_PURCHASES && !proUnlocked &&
-            (cameraSettings.retroFrameMode != RetroFrameMode.NONE || cameraSettings.lightLeakEnabled)
-        val quotaNotice = if (!proUnlocked && BuildConfig.HAS_IN_APP_PURCHASES) {
-            ToviStrings.importVideoQuotaNotice(usesCameraTrial, usesDarkroomTrial)
-        } else null
         chrome.fxDock.showImport(
             styleName = selectedStyle.uiName(this),
-            isProUnlocked = proUnlocked,
-            remainingVideoTrials = videoTrialsLeft,
-            quotaNotice = quotaNotice,
-            onImportPhoto = { launchDocumentPicker("image/*", PHOTO_IMPORT_REQUEST) },
+            photoNotice = trialLabel(exportAccess()),
+            videoNotice = listOf(
+                if (cameraSettings.lofiAudioEnabled) "Lo-Fi" else getString(R.string.audio_original),
+                trialLabel(exportAccess(conversion = true)),
+            ).filter(String::isNotEmpty).joinToString(" · "),
+            onImportPhoto = ::pickPhoto,
             onImportVideo = {
-                if (!proUnlocked && videoTrialsLeft <= 0) {
-                    openPurchase(CameraStyle.CCD_2003)
-                } else {
+                if (allowExport(exportAccess(conversion = true)) {}) {
                     launchDocumentPicker("video/*", VIDEO_IMPORT_REQUEST)
                 }
             },
         )
     }
 
+    private fun pickPhoto() {
+        if (allowExport(exportAccess(), ::pickPhoto)) launchDocumentPicker("image/*", PHOTO_IMPORT_REQUEST)
+    }
+
     private fun launchDocumentPicker(mimeType: String, requestCode: Int) {
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+        val modernPicker = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Intent(android.provider.MediaStore.ACTION_PICK_IMAGES).apply {
+                type = mimeType
+            }.takeIf { it.resolveActivity(packageManager) != null }
+        } else null
+        val intent = modernPicker ?: Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = mimeType
         }
@@ -3032,21 +3360,10 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             initialLeak = cameraSettings.lightLeakEnabled,
             initialStamp = cameraSettings.dateStampMode,
             isProUnlocked = proUnlocked,
-            remainingDarkroomTrials = if (BuildConfig.HAS_IN_APP_PURCHASES && !proUnlocked) {
-                proTrials?.remainingDarkroomShots() ?: 0
-            } else 0,
-            onUpgradeClick = { openPurchase(CameraStyle.CCD_2003) },
-        ) { frame, leak, stamp ->
-            val updated = cameraSettings.copy(
-                retroFrameMode = frame,
-                lightLeakEnabled = leak,
-                dateStampMode = stamp,
-            )
-            cameraSettings = updated
-            settingsStore.update(updated)
-            chrome.setRetroFxState(updated.retroFrameMode, updated.lightLeakEnabled, updated.dateStampMode)
-            if (::retroFrameOverlay.isInitialized) retroFrameOverlay.invalidate()
-        }
+            remainingDarkroomTrials = proTrials?.remainingPhotos() ?: 0,
+            onUpgradeClick = { openPurchase(selectedStyle, PurchaseSource.DARKROOM) },
+            onChanged = ::setEffects,
+        )
     }
 
     private fun openVideo(uri: Uri) {
@@ -3056,7 +3373,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         }
         runCatching { startActivity(intent) }.onFailure { error ->
             Log.w(LOG_TAG, "Unable to open video player", error)
-            Toast.makeText(this, ToviStrings.openMoviesGalleryHint(), Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, R.string.gallery_open_movies_hint, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -3068,7 +3385,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         runCatching {
-            startActivity(Intent.createChooser(share, ToviStrings.shareVideoTitle()))
+            startActivity(Intent.createChooser(share, getString(R.string.gallery_share_video_title)))
         }.onFailure { error ->
             Log.w(LOG_TAG, "Video share failed", error)
             Toast.makeText(this, R.string.photo_share_failed, Toast.LENGTH_SHORT).show()
@@ -3079,31 +3396,20 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         if (captureInProgress || isDestroyed) return
         val importStyle = selectedStyle
         val importIsoLabel = activeIsoLabel(importStyle)
-        val styleUnlocked = billing.isUnlocked(importStyle)
-        val usingCameraTrial = BuildConfig.HAS_IN_APP_PURCHASES && !styleUnlocked &&
-            (proTrials?.remainingCameraShots() ?: 0) > 0
-        if (!styleUnlocked && !usingCameraTrial) {
-            openPurchase(importStyle)
-            return
-        }
-        val proUnlocked = isProFeatureUnlocked()
-        val usingVideoTrial = BuildConfig.HAS_IN_APP_PURCHASES && !proUnlocked
-        if (usingVideoTrial && (proTrials?.remainingVideoImports() ?: 0) <= 0) {
-            openPurchase(CameraStyle.CCD_2003)
-            return
-        }
-        val usesProDarkroom = cameraSettings.retroFrameMode != RetroFrameMode.NONE || cameraSettings.lightLeakEnabled
-        val usingDarkroomTrial = BuildConfig.HAS_IN_APP_PURCHASES && usesProDarkroom && !proUnlocked
-        if (usingDarkroomTrial && (proTrials?.remainingDarkroomShots() ?: 0) <= 0) {
-            chrome.showMessage(ToviStrings.darkroomTrialsExhausted(), true)
-            openPurchase(CameraStyle.CCD_2003)
-            return
-        }
+        val access = exportAccess(conversion = true)
+        if (!allowExport(access) {}) return
         val profileAsset = activeProfileAsset(importStyle)
         val settings = cameraSettings
         captureInProgress = true
         chrome.setCapturing()
-        chrome.showMessage(ToviStrings.convertingVideoMessage())
+        convertingVideo = true
+        retroVideoImporter.prepare()
+        fun progress(percent: Int) {
+            val label = getString(R.string.conversion_progress) + " · $percent%"
+            if (percent >= 95) chrome.showMessage(label)
+            else chrome.showRecoveryMessage(label, getString(R.string.settings_cancel), retroVideoImporter::cancel)
+        }
+        progress(0)
         photoExecutor.execute {
             try {
                 val result = retroVideoImporter.convert(
@@ -3120,7 +3426,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                     onProgress = { pct ->
                         mainHandler.post {
                             if (!isDestroyed && captureInProgress) {
-                                chrome.showMessage(ToviStrings.developingVideoProgress(pct))
+                                progress(pct)
                             }
                         }
                     },
@@ -3131,29 +3437,23 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                 }.onFailure { err ->
                     Log.w(LOG_TAG, "Video saved but local video library index could not be persisted", err)
                 }
-                val remainingVideos = if (usingVideoTrial) proTrials?.consumeVideoImport() ?: -1 else -1
-                val remainingCamera = if (usingCameraTrial) proTrials?.consumeCameraShot() ?: -1 else -1
-                val remainingDarkroom = if (usingDarkroomTrial) proTrials?.consumeDarkroomShot() ?: -1 else -1
+                val remainingVideos = proTrials?.consume(access.trial) ?: -1
                 mainHandler.post {
                     if (isDestroyed) return@post
+                    convertingVideo = false
+                    chrome.clearProgress()
                     chrome.finishCapture()
                     captureInProgress = false
                     chrome.setReady(cameraReady)
                     updateBillingUi()
-                    val quotas = buildList {
-                        if (remainingVideos >= 0) add(ToviStrings.pick("视频剩$remainingVideos", "영상 ${remainingVideos}회", "動画残$remainingVideos", "vid $remainingVideos"))
-                        if (remainingCamera >= 0) add(ToviStrings.pick("试拍剩$remainingCamera", "체험 ${remainingCamera}회", "試写残$remainingCamera", "cam $remainingCamera"))
-                        if (remainingDarkroom >= 0) add(ToviStrings.pick("暗房剩$remainingDarkroom", "다크룸 ${remainingDarkroom}회", "暗室残$remainingDarkroom", "fx $remainingDarkroom"))
+                    val trialSuffix = if (remainingVideos >= 0) " · " + getString(R.string.videos_left, remainingVideos) else ""
+                    val audioTag = when {
+                        !result.hasAudio -> " · " + getString(R.string.video_silent)
+                        result.hasLoFiAudio -> " · Lo-Fi"
+                        else -> ""
                     }
-                    val trialSuffix = if (quotas.isNotEmpty()) " · ${quotas.joinToString("/")}" else ""
-                    val audioTag = if (result.hasLoFiAudio) ToviStrings.pick("（含 Lo-Fi）", " (Lo-Fi)", "（Lo-Fi）", " (Lo-Fi)") else ""
                     chrome.showVideoSavedBanner(
-                        text = ToviStrings.pick(
-                            "已保存 8mm 视频（${result.durationSeconds}s）$audioTag$trialSuffix",
-                            "8mm 영상 저장됨 (${result.durationSeconds}s)$audioTag$trialSuffix",
-                            "8mm 動画を保存 (${result.durationSeconds}s)$audioTag$trialSuffix",
-                            "Saved 8mm video (${result.durationSeconds}s)$audioTag$trialSuffix",
-                        ),
+                        text = getString(R.string.toy_video_saved, result.durationSeconds) + audioTag + trialSuffix,
                         onPlay = { openVideo(result.uri) },
                         onShare = { shareVideo(result.uri, result.displayName) },
                     )
@@ -3163,10 +3463,12 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                 if (!wasCancelled) Log.e(LOG_TAG, "Imported video 8mm conversion failed", error)
                 mainHandler.post {
                     if (isDestroyed) return@post
+                    convertingVideo = false
+                    chrome.clearProgress()
                     chrome.finishCapture()
                     captureInProgress = false
                     chrome.setReady(cameraReady)
-                    if (!wasCancelled) chrome.showMessage(ToviStrings.videoConversionFailed(), true)
+                    if (!wasCancelled) chrome.showMessage(getString(R.string.conversion_error), true)
                 }
             }
         }
@@ -3175,23 +3477,15 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
     private fun importAndDevelopPhoto(sourceUri: Uri) {
         if (captureInProgress || isDestroyed) return
         val importStyle = selectedStyle
-        val usingCameraTrial = BuildConfig.HAS_IN_APP_PURCHASES && !billing.isUnlocked(importStyle)
-        val usesProDarkroom = cameraSettings.retroFrameMode != RetroFrameMode.NONE || cameraSettings.lightLeakEnabled
-        val proUnlocked = isProFeatureUnlocked()
-        if (usingCameraTrial && (proTrials?.remainingCameraShots() ?: 0) <= 0) {
-            openPurchase(importStyle)
-            return
-        }
-        if (usesProDarkroom && !proUnlocked && (proTrials?.remainingDarkroomShots() ?: 0) <= 0) {
-            openPurchase(CameraStyle.CCD_2003)
-            return
-        }
+        val access = exportAccess()
+        if (!allowExport(access) { importAndDevelopPhoto(sourceUri) }) return
+        val trialStyle = !billing.isUnlocked(importStyle)
         val profileAsset = activeProfileAsset(importStyle)
         val dateStampMode = cameraSettings.dateStampMode
         val qualityCap = cameraSettings.photoQuality.maxPixels
         captureInProgress = true
         chrome.setCapturing()
-        chrome.showMessage(ToviStrings.developingPhotoMessage())
+        chrome.showMessage(getString(R.string.processing_photo, importStyle.uiName(this)))
         photoExecutor.execute {
             try {
                 val decoded = decodeImportedBitmap(sourceUri, minOf(importStyle.maximumCapturePixels, qualityCap, 3_200_000L))
@@ -3241,6 +3535,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                     cameraSettings.lightLeakEnabled,
                     brandName = brandWordmark,
                     isoLabel = activeIsoLabel(importStyle),
+                    trial = trialStyle,
                 )
                 val saved = savedResult.photo
                 runCatching {
@@ -3249,8 +3544,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                     Log.w(LOG_TAG, "Imported photo saved but local gallery index could not be persisted", err)
                 }
                 // Consume trials immediately on the worker thread once the photo is on disk.
-                if (usingCameraTrial) proTrials?.consumeCameraShot()
-                if (usesProDarkroom && !proUnlocked) proTrials?.consumeDarkroomShot()
+                val left = proTrials?.consume(access.trial) ?: -1
                 val libraryPhotos = runCatching { photoLibrary.list() }.getOrDefault(emptyList())
                 mainHandler.post {
                     if (isDestroyed) {
@@ -3268,8 +3562,12 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                         reviewPhoto = saved
                         reviewPhotos = listOf(saved) + libraryPhotos.filterNot { it.uri == saved.uri }
                         updatePhotoNavigation()
-                        review.show(savedResult.review, saved)
-                        Toast.makeText(this, R.string.camera_saved_short, Toast.LENGTH_SHORT).show()
+                        review.show(savedResult.review, saved, fromCapture = true)
+                        updateReviewTrial()
+                        if (left >= 0) {
+                            val message = getString(R.string.camera_saved_short) + " · " + getString(R.string.photos_left, left)
+                            Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+                        }
                     } else {
                         savedResult.review.recycle()
                     }
@@ -3363,7 +3661,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         previewOnlyStyle = if (previewOnly) style else null
         chrome.dismissAdjustment()
         val remainingTrials = if (previewOnly && BuildConfig.HAS_IN_APP_PURCHASES) {
-            proTrials?.remainingCameraShots() ?: 0
+            proTrials?.remainingPhotos() ?: 0
         } else 0
         chrome.setStylePreviewOnly(previewOnly, remainingTrials)
         // Trial selections never become the remembered or default paid style.
@@ -3371,7 +3669,10 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             getSharedPreferences(CAMERA_PREFERENCES, Context.MODE_PRIVATE)
                 .edit().putString(SELECTED_STYLE_PREFERENCE, style.name).apply()
         }
-        if (style == selectedStyle) return
+        if (style == selectedStyle) {
+            chrome.setTrialInfo(exportAccess(), proTrials?.remainingPhotos() ?: 0)
+            return
+        }
         val previousStyle = selectedStyle
         val previousAspect = captureAspect()
         val activeEngine = engineSession
@@ -3381,6 +3682,8 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             selectedStyle = style
             cameraResources?.style = style
             chrome.setStyle(style)
+            chrome.setTrialInfo(exportAccess(), proTrials?.remainingPhotos() ?: 0)
+            chrome.showStyleSwitchHud(style)
             lcd.visibility = if (style.sensorGrid != null) View.VISIBLE else View.GONE
             if (::retroFrameOverlay.isInitialized) retroFrameOverlay.invalidate()
             val profileAsset = activeProfileAsset(style)
@@ -3407,6 +3710,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         }
         selectedStyle = style
         chrome.setStyle(style)
+        chrome.setTrialInfo(exportAccess(), proTrials?.remainingPhotos() ?: 0)
         cameraReady = false
         chrome.setReady(false)
         lcd.visibility = if (style.sensorGrid != null) View.VISIBLE else View.GONE
@@ -3620,6 +3924,24 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                             ),
                         )
                     }
+                    val vulkanBrokenAtRuntime = !engine.isCpuFallback && !captureInProgress && (
+                        (value.errorFrames > 0L && value.renderedFrames == 0L) ||
+                        value.errorFrames >= 3L ||
+                        (!reviewVisible && value.targetProcessingFps > 0 &&
+                            value.receivedFrames >= 3L && value.renderedFrames == 0L &&
+                            lastPreviewProgressMillis > 0 && now - lastPreviewProgressMillis > 4_000L)
+                    )
+                    if (vulkanBrokenAtRuntime) {
+                        Log.w(LOG_TAG, "Runtime Vulkan pipeline failure detected (errors=${value.errorFrames} received=${value.receivedFrames} rendered=${value.renderedFrames} lastErr=${engine.lastError()}); switching to CPU YUV_420_888 fallback")
+                        vulkanCompat.tripRuntimeFallback(persist = value.renderedFrames == 0L)
+                        restoredExposureIndex = exposureCompensationIndex
+                        restoredZoomRatio = currentZoomRatio
+                        restoredFlashMode = currentFlashMode
+                        closeCamera()
+                        if (activityResumed && preview.isAvailable) ensurePermissionAndOpen()
+                        mainHandler.postDelayed(this, 500L)
+                        return
+                    }
                     if (value.errorFrames > 0 && !captureInProgress) {
                         if (value.errorFrames > previousEngineErrorFrames) {
                             showCameraRecovery(getString(R.string.camera_recovery_failed))
@@ -3642,6 +3964,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                         value.presentedFrames > 0L && value.errorFrames == 0L &&
                         now - lastPreviewProgressMillis < 2_000L
                     ) {
+                        if (!engine.isCpuFallback) vulkanCompat.markVulkanHealthy()
                         if (previewPausedForHeat) {
                             previewPausedForHeat = false
                             chrome.showMessage(getString(R.string.status_active_high_res,
@@ -3701,6 +4024,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         lastLoggedMetricsFrame = 0L
         cameraOpening = false
         cameraReady = false
+        activeSingleSurfaceMode = false
         focusGeneration += 1L
         focusResolvedGeneration = -1L
         touchFocusActive = false
@@ -3813,6 +4137,15 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
     private fun maybeShowFirstUseHint() {
         if (firstUseHintShown || captureInProgress || reviewVisible || !cameraReady) return
         val preferences = getSharedPreferences(CAMERA_PREFERENCES, MODE_PRIVATE)
+        legacyStyle?.let { style ->
+            legacyStyle = null
+            if (!billing.isUnlocked(style) && !preferences.getBoolean("bundle_notice_seen", false)) {
+                preferences.edit().putBoolean("bundle_notice_seen", true).apply()
+                chrome.showMessage(style.uiName(this) + " · " + getString(R.string.bundle_only) +
+                    " · " + getString(R.string.photos_left, proTrials?.remainingPhotos() ?: 0), true)
+                return
+            }
+        }
         if (preferences.getBoolean(FIRST_USE_HINT_SEEN, false)) return
         firstUseHintShown = true
         chrome.showFirstUseHint { preferences.edit().putBoolean(FIRST_USE_HINT_SEEN, true).apply() }
@@ -3862,6 +4195,8 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         private const val PHOTO_IMPORT_REQUEST = 904
         private const val VIDEO_IMPORT_REQUEST = 905
         private const val VIDEO_DELETE_REQUEST = 906
+        private const val BATCH_PHOTO_DELETE_REQUEST = 907
+        private const val BATCH_VIDEO_DELETE_REQUEST = 908
         private const val REVIEW_PHOTO_STATE = "review_photo"
         private const val DELETE_PHOTO_STATE = "delete_photo"
         private const val DELETE_VIDEO_STATE = "delete_video"
@@ -3882,11 +4217,12 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         private const val PRODUCT_ALPHA_P95_US = 33_333L
         private const val MAXIMUM_PREVIEW_ASPECT_ERROR = 0.015
         private const val CAMERA_PREVIEW_FPS = 30
-        private const val CAPTURE_TIMEOUT_MILLIS = 10_000
+        private const val CAPTURE_TIMEOUT_MILLIS = 15_000
         private const val PROFILE_SWAP_AWAIT_TIMEOUT_MILLIS = 2_500L
         private const val STILL_RESULT_TIMEOUT_MILLIS = 1_500L
         private const val THREE_A_TIMEOUT_MILLIS = 3_000L
         private const val MAXIMUM_STILL_PIXELS = 12_500_000L
+        private const val CPU_FALLBACK_MAX_STILL_PIXELS = 1_300_000L
         private const val METERING_REGION_FRACTION = 0.12f
         private const val TOUCH_FOCUS_HOLD_MILLIS = 5_000L
         private const val RECENT_TOUCH_FOCUS_MILLIS = 5_000L

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="album_favorites">Favoris</string>
+    <string name="all_cameras">Tous les appareils</string>
+    <string name="no_favorites">Touchez le cœur sur une photo pour la retrouver ici.</string>
+    <string name="no_matches">Aucune photo ne correspond à ces filtres.</string>
+    <string name="reset_filters">Effacer les filtres</string>
+    <string name="photo_original">Original</string>
+    <string name="has_original">+ Original</string>
+    <string name="compare_original">Appui long pour comparer · Voir l’original</string>
+    <string name="show_finished">Original · Voir la retouche</string>
+    <string name="reuse_camera">Utiliser cet appareil</string>
+    <string name="share_finished">Partager la retouche</string>
+    <string name="delete_finished">Supprimer la retouche et garder l’original</string>
+    <string name="delete_original">Supprimer l’original et garder la retouche</string>
+    <string name="delete_single_original">Supprimer l’original</string>
+    <string name="pin_camera">Épingler %1$s</string>
+    <string name="unpin_camera">Détacher %1$s</string>
+    <string name="camera_pinned">%1$s épinglé</string>
+    <string name="camera_unpinned">%1$s détaché</string>
+    <string name="gallery_photos_tab">Photos</string>
+    <string name="gallery_videos_tab">Vidéo 8mm</string>
+    <string name="gallery_videos_empty">Aucun clip 8mm\nTouchez 8mm pour filmer ou Importer pour convertir une vidéo</string>
+    <string name="gallery_delete_video_confirm">Supprimer définitivement cette vidéo 8mm de l\'appareil ?</string>
+    <string name="gallery_delete_selected_confirm">Supprimer définitivement %1$d éléments sélectionnés de l\'appareil ?</string>
+    <string name="gallery_video_cell_description">Vidéo 8mm, %1$s</string>
+    <string name="gallery_share_video_title">Partager la vidéo 8mm</string>
+    <string name="gallery_open_movies_hint">Ouvrez Movies/PhyToy dans la galerie</string>
+    <string name="gallery_tab_selected">Sélectionné</string>
+    <string name="gallery_tab_unselected">Non sélectionné</string>
+    <string name="focus_mode_auto_hint">Mise au point auto (AF)</string>
+    <string name="focus_mode_distant_hint">1m–∞ · Mise au point fixe lointaine</string>
+    <string name="focus_mode_macro_hint">Macro 4cm · Rapprochez-vous pour faire la mise au point</string>
+    <string name="sample_lightbox_hint">Maintenir pour l\'original · Glisser pour changer de scène</string>
+    <string name="settings_retro_display">Barre LCD rétro</string>
+    <string name="settings_retro_display_hint">Afficher la batterie, les vues restantes et la qualité en haut du viseur</string>
+</resources>

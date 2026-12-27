@@ -235,12 +235,21 @@ class PhyToyCameraSession private constructor(
 
     @TargetApi(Build.VERSION_CODES.Q)
     private fun attachThermalControlApi29(context: Context) {
-        val powerManager = context.getSystemService(PowerManager::class.java)
+        val powerManager = context.getSystemService(PowerManager::class.java) ?: run {
+            applyThermalStatus(THERMAL_STATUS_UNAVAILABLE)
+            return
+        }
         val listener = PowerManager.OnThermalStatusChangedListener(::applyThermalStatus)
         thermalPowerManager = powerManager
         thermalListener = listener
-        applyThermalStatus(powerManager.currentThermalStatus)
-        powerManager.addThermalStatusListener(context.mainExecutor, listener)
+        runCatching {
+            applyThermalStatus(powerManager.currentThermalStatus)
+            powerManager.addThermalStatusListener(context.mainExecutor, listener)
+        }.onFailure {
+            thermalListener = null
+            thermalPowerManager = null
+            applyThermalStatus(THERMAL_STATUS_UNAVAILABLE)
+        }
     }
 
     private fun detachThermalControl() {
@@ -308,7 +317,7 @@ class PhyToyCameraSession private constructor(
         private const val THERMAL_STATUS_UNAVAILABLE = -1
         private const val DEFAULT_PROCESSING_FRAME_RATE = 15
         private const val DEFAULT_CAPTURE_TIMEOUT_MILLIS = 3_000
-        private const val MAXIMUM_CAPTURE_TIMEOUT_MILLIS = 10_000
+        private const val MAXIMUM_CAPTURE_TIMEOUT_MILLIS = 15_000
         private const val MAXIMUM_IMAGE_DIMENSION = 8_192
         private const val MAXIMUM_IMAGE_PIXELS = 16_777_216L
 

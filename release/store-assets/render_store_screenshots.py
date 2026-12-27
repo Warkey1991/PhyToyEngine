@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate 7 flagship 1080x1920 (9:16) English store screenshots for Google Play & Samsung Galaxy Store."""
+"""Generate 8 flagship 1080x1920 (9:16) English store screenshots for Google Play & Samsung Galaxy Store."""
 from __future__ import annotations
 
 import math
@@ -8,7 +8,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 W, H = 1080, 1920
 
-REPO = Path("/Users/songyuanjin/GoogleApp/PhyToyCamera/PhyToyEngine")
+REPO = Path(__file__).resolve().parents[2]
 RES_NODPI = REPO / "android/sample/src/main/res/drawable-nodpi"
 DEV_DIR = Path("/Users/songyuanjin/.gemini/antigravity/brain/23759a1e-1a38-42bf-bcf8-3aed18b6beb8/scratch/developed")
 OUT_DIR = REPO / "release/store-assets/en"
@@ -392,7 +392,7 @@ def render_app_camera_screen(
     px = 20
     py = 192
     pf = font(18, "demi")
-    pills = []
+    pills = [("FX", GOLD if fx_active else TEXT, (14, 15, 18, 220), None), ("IMPORT", TEXT, (14, 15, 18, 220), None)]
     if iso_pill:
         pills.append((iso_pill, TEXT, (14, 15, 18, 220), None))
     pills.append(("AF", TEXT, (14, 15, 18, 220), None))
@@ -400,7 +400,7 @@ def render_app_camera_screen(
         pills.append((f"   {rec_time}", RED, (48, 12, 14, 235), RED))
     else:
         pills.append(("8mm", TEXT, (14, 15, 18, 220), None))
-    pills.append(("IMPORT", TEXT, (14, 15, 18, 220), None))
+
     for label, col, bg_c, bd_c in pills:
         bb = d.textbbox((0, 0), label, font=pf)
         pw = (bb[2] - bb[0]) + 34
@@ -465,14 +465,6 @@ def render_app_camera_screen(
     d.ellipse([sw // 2 - 90, zy + 5, sw // 2 - 2, zy + 51], fill=GOLD)
     d.text((sw // 2 - 46, zy + 28), "1×", font=font(19, "bold"), fill=(10, 10, 12), anchor="mm")
     d.text((sw // 2 + 46, zy + 28), "2×", font=font(19, "med"), fill=TEXT, anchor="mm")
-    # FX pill
-    fxf = font(18, "demi")
-    fb = d.textbbox((0, 0), fx_pill_text, font=fxf)
-    fpw = max(84, (fb[2] - fb[0]) + 36)
-    d.rounded_rectangle([sw - 18 - fpw, zy + 4, sw - 18, zy + 52], radius=24, fill=(14, 15, 18, 225),
-                        outline=GOLD if fx_active else None, width=1 if fx_active else 0)
-    d.text((sw - 18 - fpw // 2, zy + 28), fx_pill_text, font=fxf, fill=GOLD if fx_active else TEXT, anchor="mm")
-
     # Bottom camera tray (6 visible photorealistic icons)
     tray_y = 1154
     tile_s = 96
@@ -566,7 +558,7 @@ def build_02_ten_cameras(tiles, imgs):
         ("CLASSIC NC", "Japanese Negative Teal-Warm", False),
         ("DIGITAL 01", "2001 Blue-Silver Street CCD", False),
         ("PLASTIC 82", "1982 Lomo Rich Vignette", False),
-        ("STREET 84", "Warm Golden Street Film", False),
+        ("STREET 84", "Vivid Street Color", False),
         ("FISHEYE 05", "180° Spherical Y2K Wide", False),
     ]
     d = draw_rgba(base)
@@ -585,7 +577,7 @@ def build_02_ten_cameras(tiles, imgs):
                       stroke=(255, 198, 41, 140) if is_free else (82, 85, 96), stroke_w=2)
         tx = x0 + 228
         # Badge
-        btxt = "FREE" if is_free else "PRO · 1×"
+        btxt = "FREE" if is_free else ("PRO ONLY" if cname in {"CCD 2003", "CLASSIC NC"} else "SINGLE")
         bfill = (20, 48, 30, 240) if is_free else (46, 37, 16, 240)
         bcol = GREEN if is_free else GOLD
         d.rounded_rectangle([tx, y0 + 34, tx + (88 if is_free else 118), y0 + 68], radius=12, fill=bfill, outline=(*bcol, 150), width=1)
@@ -601,7 +593,7 @@ def build_02_ten_cameras(tiles, imgs):
             d.text((tx, y0 + 178), l2, font=font(20, "med"), fill=MUTED, anchor="lm")
 
     # Bottom summary pill
-    pill_txt = "No Watermarks"
+    pill_txt = "Lifetime Pro includes all 10 cameras"
     pf_bot = font(26, "demi")
     pb = d.textbbox((0, 0), pill_txt, font=pf_bot)
     pw_bot = (pb[2] - pb[0]) + 88
@@ -643,7 +635,7 @@ def build_03_before_after(tiles, imgs):
 
     # Left / Right top labels
     d.rounded_rectangle([x0 + 24, y0 + 24, x0 + 228, y0 + 74], radius=25, fill=(12, 13, 16, 220), outline=(255, 255, 255, 90), width=1)
-    d.text((x0 + 126, y0 + 49), "RAW PHONE", font=font(21, "bold"), fill=TEXT, anchor="mm")
+    d.text((x0 + 126, y0 + 49), "ORIGINAL", font=font(21, "bold"), fill=TEXT, anchor="mm")
     d.rounded_rectangle([x1 - 246, y0 + 24, x1 - 24, y0 + 74], radius=25, fill=(12, 13, 16, 230), outline=GOLD, width=2)
     d.text((x1 - 135, y0 + 49), "CLASSIC NC", font=font(21, "bold"), fill=GOLD, anchor="mm")
 
@@ -737,10 +729,10 @@ def build_05_8mm_lofi_video(tiles, imgs):
     base = make_backdrop((W // 2, 540, 620, RED, 55), (W // 2, 1600, 600, ORANGE, 65))
     draw_header(
         base,
-        kicker="8MM CAMCORDER + LO-FI AUDIO",
+        kicker="8MM CAMCORDER + VIDEO IMPORT",
         line1="Shoot & Convert",
         line2="8mm Retro Video",
-        subtitle="12 FPS vintage motion with warm analog tape audio DSP",
+        subtitle="Silent recording · Lo-Fi audio for imported clips",
     )
     vf = apply_light_leak(imgs["portrait_dh2_color"], "right")
     screen = render_app_camera_screen(
@@ -848,7 +840,7 @@ def build_06_ccd_digicam_looks(tiles, imgs):
         subtitle="Authentic early-2000s digital color, glow & cool flash tones",
         top_left_img=imgs["portrait_raw"],
         top_right_img=imgs["portrait_ccd_2003"],
-        top_left_label="RAW PHONE",
+        top_left_label="ORIGINAL",
         top_right_label="CCD 2003",
         bottom_cards=[
             (imgs["street_agfa_505"], "AGFA 505", "Soft 2009 Pastel Tone"),
@@ -868,7 +860,7 @@ def build_07_lomo_fisheye_looks(tiles, imgs):
         subtitle="Zero Ads · Zero Subscriptions · 100% Offline Camera",
         top_left_img=imgs["cafe_raw"],
         top_right_img=imgs["cafe_plastic_82"],
-        top_left_label="RAW PHONE",
+        top_left_label="ORIGINAL",
         top_right_label="PLASTIC 82",
         bottom_cards=[
             (imgs["portrait_pieni_8"], "PIENI 8", "1.2MP Keychain Mini Toy"),
@@ -882,7 +874,7 @@ def build_08_social_sharing(tiles, imgs):
     base = make_backdrop((220, 520, 620, (214, 72, 138), 68), (840, 1520, 620, GOLD, 72))
     draw_header(
         base,
-        kicker="ONE-TAP SOCIAL SHARING",
+        kicker="ANDROID SHARING",
         line1="Share Your Retro",
         line2="Shots Everywhere",
         subtitle="Ready for Posts, Stories, Reels & Friends — No Watermarks",
@@ -921,74 +913,19 @@ def build_08_social_sharing(tiles, imgs):
     d.rounded_rectangle([sx1 - 214, sy0 + 46, sx1 - 36, sy0 + 90], radius=22, fill=(20, 48, 30, 245), outline=(100, 232, 120, 145), width=1)
     d.text((sx1 - 125, sy0 + 68), "No Watermark", font=font(20, "bold"), fill=GREEN, anchor="mm")
 
-    # 2x4 Grid of stylized crisp social platform icons
-    platforms = [
-        ("Instagram", (225, 68, 132), "ig"),
-        ("TikTok", (56, 214, 210), "tt"),
-        ("Stories", (255, 134, 62), "story"),
-        ("Reels", (176, 98, 255), "reel"),
-        ("X", (236, 238, 244), "x"),
-        ("Shorts", (255, 76, 76), "yt"),
-        ("Messages", (92, 224, 128), "msg"),
-        ("More Apps", GOLD, "more"),
-    ]
-    pad_x = 46
-    cols = 4
-    cell_w = (sx1 - sx0 - pad_x * 2) // cols
-    row_ys = [sy0 + 186, sy0 + 382]
-
-    for idx, (label, accent, kind) in enumerate(platforms):
-        row, col = divmod(idx, cols)
-        cx = sx0 + pad_x + col * cell_w + cell_w // 2
-        cy = row_ys[row]
-        r_box = 56
-        # Tinted dark glass square icon container
-        bg_tint = (int(accent[0] * 0.16 + 18), int(accent[1] * 0.16 + 19), int(accent[2] * 0.16 + 24), 255)
-        d.rounded_rectangle([cx - r_box, cy - r_box, cx + r_box, cy + r_box], radius=30,
-                            fill=bg_tint, outline=(*accent, 180), width=2)
-
-        # Crisp custom vector glyph per platform
-        if kind == "ig":
-            d.rounded_rectangle([cx - 26, cy - 26, cx + 26, cy + 26], radius=14, outline=accent, width=4)
-            d.ellipse([cx - 12, cy - 12, cx + 12, cy + 12], outline=accent, width=4)
-            d.ellipse([cx + 11, cy - 19, cx + 19, cy - 11], fill=accent)
-        elif kind == "tt":
-            # Stylized dual-tone music note
-            d.line([(cx + 6, cy - 26), (cx + 6, cy + 12)], fill=accent, width=6)
-            d.arc([cx - 18, cy + 2, cx + 8, cy + 28], 0, 360, fill=accent, width=6)
-            d.arc([cx + 6, cy - 30, cx + 32, cy - 4], 90, 180, fill=(255, 88, 146), width=6)
-        elif kind == "story":
-            d.ellipse([cx - 27, cy - 27, cx + 27, cy + 27], outline=accent, width=4)
-            d.ellipse([cx - 18, cy - 18, cx + 18, cy + 18], outline=GOLD_SOFT, width=3)
-            d.line([(cx - 8, cy), (cx + 8, cy)], fill=TEXT, width=4)
-            d.line([(cx, cy - 8), (cx, cy + 8)], fill=TEXT, width=4)
-        elif kind == "reel":
-            d.rounded_rectangle([cx - 26, cy - 24, cx + 26, cy + 24], radius=12, outline=accent, width=4)
-            d.line([(cx - 24, cy - 10), (cx + 24, cy - 10)], fill=accent, width=3)
-            d.polygon([(cx - 6, cy - 2), (cx - 6, cy + 16), (cx + 12, cy + 7)], fill=accent)
-        elif kind == "x":
-            d.line([(cx - 20, cy - 20), (cx + 20, cy + 20)], fill=accent, width=6)
-            d.line([(cx + 20, cy - 20), (cx - 20, cy + 20)], fill=accent, width=6)
-        elif kind == "yt":
-            d.rounded_rectangle([cx - 28, cy - 20, cx + 28, cy + 20], radius=12, outline=accent, width=4)
-            d.polygon([(cx - 7, cy - 10), (cx - 7, cy + 10), (cx + 13, cy)], fill=accent)
-        elif kind == "msg":
-            d.rounded_rectangle([cx - 26, cy - 22, cx + 26, cy + 16], radius=14, outline=accent, width=4)
-            d.polygon([(cx - 12, cy + 16), (cx - 22, cy + 27), (cx + 2, cy + 16)], fill=accent)
-            for dx in (-11, 0, 11):
-                d.ellipse([cx + dx - 3, cy - 6, cx + dx + 3, cy], fill=accent)
-        else:
-            # Share nodes icon
-            d.line([(cx - 16, cy), (cx + 14, cy - 18)], fill=accent, width=4)
-            d.line([(cx - 16, cy), (cx + 14, cy + 18)], fill=accent, width=4)
-            for nx, ny in [(cx - 16, cy), (cx + 14, cy - 18), (cx + 14, cy + 18)]:
-                d.ellipse([nx - 8, ny - 8, nx + 8, ny + 8], fill=accent)
-
-        d.text((cx, cy + r_box + 26), label, font=font(21, "demi"), fill=TEXT, anchor="mm")
+    # Describe Android system sharing without implying bundled apps or integrations.
+    for idx, (heading, detail) in enumerate([
+        ("01   Open a shot", "Pick a photo or an 8mm video in your gallery."),
+        ("02   Tap Share", "Select several photos to send them together."),
+        ("03   Choose an app", "Android shows the sharing options on your device."),
+    ]):
+        y = sy0 + 152 + idx * 134
+        d.text((sx0 + 42, y), heading, font=font(33, "bold"), fill=TEXT, anchor="lm")
+        d.text((sx0 + 42, y + 48), detail, font=font(26, "med"), fill=MUTED, anchor="lm")
 
     # Bottom export format tags strip inside share sheet
     d.line([(sx0 + 38, sy1 - 114), (sx1 - 38, sy1 - 114)], fill=(44, 46, 54), width=2)
-    tags = ["35mm & Instant", "8mm Lo-Fi MP4", "Original Raw Copy"]
+    tags = ["35mm & Instant", "8mm Lo-Fi MP4", "Original JPEG · Pro"]
     tw = (sx1 - sx0 - 76 - 24) // 3
     for i, t in enumerate(tags):
         tx = sx0 + 38 + i * (tw + 12)

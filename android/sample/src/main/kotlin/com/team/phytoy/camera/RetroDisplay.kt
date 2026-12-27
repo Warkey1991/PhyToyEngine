@@ -31,19 +31,10 @@ internal fun Rect.digitalCrop(zoom: Float): Rect {
     return Rect(x, y, x + w, y + h)
 }
 
-/** Tiled display mask only. It never enters the photo or video buffer. */
+/** Live viewfinder LCD grid sharing the exact same renderer & proportion baked into saved photos/videos. */
 internal class LcdMask(context: Context) : View(context) {
-    private val paint = Paint().apply {
-        val pitch = (resources.displayMetrics.density * 2).roundToInt().coerceIn(3, 8)
-        val tile = Bitmap.createBitmap(pitch, pitch, Bitmap.Config.ARGB_8888)
-        for (i in 0 until pitch) {
-            tile.setPixel(0, i, 0x16081817)
-            tile.setPixel(i, 0, 0x28071614)
-        }
-        shader = BitmapShader(tile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
-    }
     init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
-    override fun onDraw(canvas: Canvas) = canvas.drawPaint(paint)
+    override fun onDraw(canvas: Canvas) = RetroFinishingRenderer.drawLcdGrid(canvas, width, height)
 }
 
 internal class RetroDisplay(context: Context) : View(context) {
@@ -56,6 +47,7 @@ internal class RetroDisplay(context: Context) : View(context) {
     private var pixels = 0L
     private var quality = "STD"
     private var date = ""
+    private var dateStampMode = DateStampMode.OFF
     private var count = "----"
     private var phase = ""
     private var zoom = ""
@@ -72,7 +64,7 @@ internal class RetroDisplay(context: Context) : View(context) {
             val bytes = runCatching {
                 StatFs(Environment.getExternalStorageDirectory().absolutePath).availableBytes
             }.getOrDefault(-1L)
-            val stamp = SimpleDateFormat("yy.MM.dd", Locale.US).format(Date())
+            val stamp = formatDisplayDate(dateStampMode)
             post {
                 if (!isAttachedToWindow) return@post
                 battery = level
@@ -118,6 +110,23 @@ internal class RetroDisplay(context: Context) : View(context) {
         update()
     }
 
+    fun setDateStampMode(mode: DateStampMode) {
+        if (dateStampMode == mode) return
+        dateStampMode = mode
+        date = formatDisplayDate(mode)
+        update()
+    }
+
+    private fun formatDisplayDate(mode: DateStampMode): String {
+        val tail = SimpleDateFormat("MM.dd", Locale.US).format(Date())
+        return when (mode) {
+            DateStampMode.Y1998 -> "98.$tail"
+            DateStampMode.Y2006 -> "06.$tail"
+            DateStampMode.Y2009 -> "09.$tail"
+            else -> SimpleDateFormat("yy.MM.dd", Locale.US).format(Date())
+        }
+    }
+
     private fun update() {
         count = RetroGeometry.remaining(free, pixels)
         contentDescription = listOf(if (battery in 0..100) "$battery%" else "--", count, quality, date, zoom, phase).joinToString(" ")
@@ -127,12 +136,12 @@ internal class RetroDisplay(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
-        val unit = minOf(d, w / 292f, h / 20f)
+        val unit = minOf(d, w / 300f, h / 16f)
         val middle = h / 2
         val green = 0xffc8f4d4.toInt()
         val amber = 0xffffcb51.toInt()
         canvas.drawColor(0xf20b1514.toInt())
-        ink.textSize = 11f * unit
+        ink.textSize = 10f * unit
         ink.color = if (battery in 0..15) 0xffff7557.toInt() else green
         val x = 9 * unit
         ink.style = Paint.Style.STROKE

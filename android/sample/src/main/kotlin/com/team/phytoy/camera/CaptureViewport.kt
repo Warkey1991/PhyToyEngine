@@ -29,14 +29,14 @@ internal class CaptureViewport(context: Context) : FrameLayout(context) {
         return minOf(w, (h * aspect).roundToInt())
     }
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0x16FFFFFF
+        style = Paint.Style.STROKE
+        strokeWidth = resources.displayMetrics.density * 0.75f
+    }
+    private val cornerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0x24FFFFFF
         style = Paint.Style.STROKE
         strokeWidth = resources.displayMetrics.density
-    }
-    private val cornerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0x66FFFFFF
-        style = Paint.Style.STROKE
-        strokeWidth = resources.displayMetrics.density * 1.5f
         strokeCap = Paint.Cap.SQUARE
     }
 
@@ -88,7 +88,7 @@ internal class CaptureViewport(context: Context) : FrameLayout(context) {
         val bottom = height - inset
         canvas.drawRect(inset, inset, right, bottom, borderPaint)
 
-        val corner = resources.displayMetrics.density * 10f
+        val corner = resources.displayMetrics.density * 6f
         canvas.drawLine(inset, inset, inset + corner, inset, cornerPaint)
         canvas.drawLine(inset, inset, inset, inset + corner, cornerPaint)
         canvas.drawLine(right, inset, right - corner, inset, cornerPaint)

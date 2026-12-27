@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="album_favorites">Favoritos</string>
+    <string name="all_cameras">Todas las cámaras</string>
+    <string name="no_favorites">Toca el corazón de una foto para verla aquí.</string>
+    <string name="no_matches">No hay fotos con estos filtros.</string>
+    <string name="reset_filters">Quitar filtros</string>
+    <string name="photo_original">Original</string>
+    <string name="has_original">+ Original</string>
+    <string name="compare_original">Mantén pulsada la foto para comparar · Ver original</string>
+    <string name="show_finished">Original · Ver edición</string>
+    <string name="reuse_camera">Usar esta cámara</string>
+    <string name="share_finished">Compartir edición</string>
+    <string name="delete_finished">Eliminar la edición y conservar el original</string>
+    <string name="delete_original">Eliminar el original y conservar la edición</string>
+    <string name="delete_single_original">Eliminar original</string>
+    <string name="pin_camera">Fijar %1$s</string>
+    <string name="unpin_camera">Desfijar %1$s</string>
+    <string name="camera_pinned">%1$s fijada</string>
+    <string name="camera_unpinned">%1$s desfijada</string>
+    <string name="gallery_photos_tab">Fotos</string>
+    <string name="gallery_videos_tab">Video 8mm</string>
+    <string name="gallery_videos_empty">Aún no hay clips 8mm\nToca 8mm para grabar o Importar para convertir un video</string>
+    <string name="gallery_delete_video_confirm">¿Eliminar este video 8mm permanentemente del dispositivo?</string>
+    <string name="gallery_delete_selected_confirm">¿Eliminar permanentemente %1$d elementos seleccionados del dispositivo?</string>
+    <string name="gallery_video_cell_description">Video 8mm, %1$s</string>
+    <string name="gallery_share_video_title">Compartir video 8mm</string>
+    <string name="gallery_open_movies_hint">Abre Movies/PhyToy en la galería</string>
+    <string name="gallery_tab_selected">Seleccionado</string>
+    <string name="gallery_tab_unselected">Sin seleccionar</string>
+    <string name="focus_mode_auto_hint">Enfoque automático (AF)</string>
+    <string name="focus_mode_distant_hint">1m–∞ · Enfoque fijo a distancia</string>
+    <string name="focus_mode_macro_hint">Macro 4cm · Acércate para enfocar</string>
+    <string name="sample_lightbox_hint">Mantén para ver original · Desliza para cambiar escena</string>
+    <string name="settings_retro_display">Barra LCD retro</string>
+    <string name="settings_retro_display_hint">Mostrar batería, fotos restantes y calidad sobre el visor</string>
+</resources>

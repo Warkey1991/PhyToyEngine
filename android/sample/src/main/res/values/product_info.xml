@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="product_info_title">ToviCam · %1$s</string>
-    <string name="product_info_body">Six camera styles, processed on your device. DH 2++ color and monochrome are free. Each of the other four cameras is a separate one-time purchase; you can try their live previews before unlocking photography.\n\nTap the viewfinder to focus. Slide vertically to adjust exposure and pinch to zoom. Photos are saved to Pictures/PhyToy and can be viewed in the photo list by tapping the thumbnail. Camera settings let you choose photo quality, a composition grid, capture feedback and whether to review each shot.\n\nPreview and photos use the same imaging engine. Their resolution, sensor processing and random noise can differ slightly. In warm conditions, preview speed adapts to keep the camera stable.\n\nCamera styles are independent interpretations. They are not certified reproductions or endorsed by any camera manufacturer.\n\nEngine and application: MIT License. No sample photographs from third-party websites are included.</string>
+    <string name="product_info_title">Tovi Camera · %1$s</string>
+    <string name="product_info_body">Tap the viewfinder to focus. Slide vertically to adjust exposure and pinch to zoom. Photos are saved to Pictures/PhyToy and can be viewed in the photo list by tapping the thumbnail. Camera settings let you choose photo quality, a composition grid, capture feedback and whether to review each shot.\n\nPreview and photos use the same imaging engine. Their resolution, sensor processing and random noise can differ slightly. In warm conditions, preview speed adapts to keep the camera stable.\n\nCamera styles are independent interpretations. They are not certified reproductions or endorsed by any camera manufacturer.\n\nEngine and application: MIT License. No sample photographs from third-party websites are included.</string>
     <string name="product_privacy_title">Privacy</string>
     <string name="product_info_close">Close</string>
     <string name="product_licenses_title">Open source licenses</string>
     <string name="product_about_title">Camera and shooting guide</string>
     <string name="permission_camera_title">Enable your camera</string>
-    <string name="permission_camera_body">ToviCam uses your camera for the viewfinder and the photos you choose to take. Image processing stays on your device. Photos are saved to Pictures/PhyToy.</string>
+    <string name="permission_camera_body">Tovi Camera uses your camera for the viewfinder and the photos you choose to take. Image processing stays on your device. Photos are saved to Pictures/PhyToy.</string>
     <string name="permission_continue">Continue</string>
     <string name="permission_not_now">Not now</string>
     <string name="permission_allow_camera">Allow camera</string>

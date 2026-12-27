@@ -230,33 +230,44 @@ internal class PlayBillingController(
         connecting = true
         connection = BillingConnection.CONNECTING
         publish()
-        billingClient.startConnection(object : BillingClientStateListener {
-            override fun onBillingSetupFinished(result: BillingResult) = dispatch {
-                connecting = false
-                if (result.responseCode == BillingClient.BillingResponseCode.OK) {
-                    connection = BillingConnection.READY
-                    resetRetry()
-                    queryCatalog()
-                    queryPurchases()
-                } else {
-                    connection = BillingConnection.UNAVAILABLE
-                    if (restoreAwaiting) {
-                        restoreAwaiting = false
-                        emit(error(result, BillingError.UNAVAILABLE))
+        val started = runCatching {
+            billingClient.startConnection(object : BillingClientStateListener {
+                override fun onBillingSetupFinished(result: BillingResult) = dispatch {
+                    connecting = false
+                    if (result.responseCode == BillingClient.BillingResponseCode.OK) {
+                        connection = BillingConnection.READY
+                        resetRetry()
+                        queryCatalog()
+                        queryPurchases()
+                    } else {
+                        connection = BillingConnection.UNAVAILABLE
+                        if (restoreAwaiting) {
+                            restoreAwaiting = false
+                            emit(error(result, BillingError.UNAVAILABLE))
+                        }
+                        scheduleRetry(result.responseCode)
                     }
-                    scheduleRetry(result.responseCode)
+                    publish()
                 }
-                publish()
-            }
 
-            override fun onBillingServiceDisconnected() = dispatch {
-                connecting = false
-                connection = BillingConnection.DISCONNECTED
-                // Billing 9 reconnects when an API is used. Foreground onResume also
-                // starts a fresh connection; do not race it from this callback.
-                publish()
+                override fun onBillingServiceDisconnected() = dispatch {
+                    connecting = false
+                    connection = BillingConnection.DISCONNECTED
+                    // Billing 9 reconnects when an API is used. Foreground onResume also
+                    // starts a fresh connection; do not race it from this callback.
+                    publish()
+                }
+            })
+        }
+        if (started.isFailure) {
+            connecting = false
+            connection = BillingConnection.UNAVAILABLE
+            if (restoreAwaiting) {
+                restoreAwaiting = false
+                emit(BillingEvent.Error(BillingError.UNAVAILABLE))
             }
-        })
+            publish()
+        }
     }
 
     private fun queryCatalog() {

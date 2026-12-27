@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="album_favorites">즐겨찾기</string>
+    <string name="all_cameras">모든 카메라</string>
+    <string name="no_favorites">사진에서 하트를 누르면 여기에 표시됩니다.</string>
+    <string name="no_matches">조건에 맞는 사진이 없습니다.</string>
+    <string name="reset_filters">필터 초기화</string>
+    <string name="photo_original">원본</string>
+    <string name="has_original">원본 포함</string>
+    <string name="compare_original">사진을 길게 눌러 비교 · 원본 보기</string>
+    <string name="show_finished">원본 · 결과 보기</string>
+    <string name="reuse_camera">이 카메라로 촬영</string>
+    <string name="share_finished">결과 공유</string>
+    <string name="delete_finished">결과만 삭제하고 원본 유지</string>
+    <string name="delete_original">원본만 삭제하고 결과 유지</string>
+    <string name="delete_single_original">원본 삭제</string>
+    <string name="pin_camera">%1$s 고정</string>
+    <string name="unpin_camera">%1$s 고정 해제</string>
+    <string name="camera_pinned">%1$s 고정됨</string>
+    <string name="camera_unpinned">%1$s 고정 해제됨</string>
+    <string name="gallery_photos_tab">사진</string>
+    <string name="gallery_videos_tab">8mm 영상</string>
+    <string name="gallery_videos_empty">아직 8mm 빈티지 영상이 없습니다\n상단 8mm 버튼으로 녹화하거나 동영상을 변환해 보세요</string>
+    <string name="gallery_delete_video_confirm">이 8mm 영상을 기기에서 영구 삭제할까요?</string>
+    <string name="gallery_delete_selected_confirm">선택한 %1$d개 항목을 기기에서 영구 삭제할까요?</string>
+    <string name="gallery_video_cell_description">8mm 영상, %1$s</string>
+    <string name="gallery_share_video_title">8mm 빈티지 영상 공유</string>
+    <string name="gallery_open_movies_hint">갤러리 앱의 Movies/PhyToy 폴더에서 확인하세요</string>
+    <string name="gallery_tab_selected">선택됨</string>
+    <string name="gallery_tab_unselected">선택 안 됨</string>
+    <string name="focus_mode_auto_hint">자동 초점 AF</string>
+    <string name="focus_mode_distant_hint">원거리 1m–∞ · 토이 카메라 팬포커스</string>
+    <string name="focus_mode_macro_hint">접사 4cm · 가까이 이동해 초점을 맞추세요</string>
+    <string name="sample_lightbox_hint">길게 눌러 원본 비교 · 좌우로 밀어 장면 전환</string>
+    <string name="settings_retro_display">레트로 LCD 상태 표시줄</string>
+    <string name="settings_retro_display_hint">뷰파인더 상단에 배터리, 남은 컷 수, 화질 표시</string>
+</resources>

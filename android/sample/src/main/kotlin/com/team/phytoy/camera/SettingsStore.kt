@@ -32,6 +32,7 @@ internal data class SettingsSnapshot(
     val defaultStyle: CameraStyle = CameraStyle.HARINEZUMI_2PP,
     val rememberLastStyle: Boolean = true,
     val photoQuality: PhotoQuality = PhotoQuality.BALANCED,
+    val doubleTapFlip: Boolean = true,
     val gridEnabled: Boolean = false,
     val soundEnabled: Boolean = true,
     val hapticsEnabled: Boolean = true,
@@ -41,6 +42,7 @@ internal data class SettingsSnapshot(
     val retroFrameMode: RetroFrameMode = RetroFrameMode.NONE,
     val lightLeakEnabled: Boolean = false,
     val lofiAudioEnabled: Boolean = true,
+    val showRetroDisplay: Boolean = false,
 )
 
 /** User-controlled preferences only. Existing capture/gallery state is kept separately. */
@@ -57,6 +59,7 @@ internal class SettingsStore(context: Context) {
         photoQuality = PhotoQuality.entries.firstOrNull {
             it.name == preferences.getString("photo_quality", null)
         } ?: PhotoQuality.BALANCED,
+        doubleTapFlip = preferences.getBoolean("double_tap_flip", true),
         gridEnabled = preferences.getBoolean("grid_enabled", false),
         soundEnabled = preferences.getBoolean("sound_enabled", true),
         hapticsEnabled = preferences.getBoolean("haptics_enabled", true),
@@ -70,6 +73,7 @@ internal class SettingsStore(context: Context) {
         } ?: RetroFrameMode.NONE,
         lightLeakEnabled = preferences.getBoolean("light_leak_enabled", false),
         lofiAudioEnabled = preferences.getBoolean("lofi_audio_enabled", true),
+        showRetroDisplay = preferences.getBoolean("show_retro_display", false),
     )
 
     fun update(settings: SettingsSnapshot) {
@@ -77,6 +81,7 @@ internal class SettingsStore(context: Context) {
             .putString("default_style", settings.defaultStyle.name)
             .putBoolean("remember_last_style", settings.rememberLastStyle)
             .putString("photo_quality", settings.photoQuality.name)
+            .putBoolean("double_tap_flip", settings.doubleTapFlip)
             .putBoolean("grid_enabled", settings.gridEnabled)
             .putBoolean("sound_enabled", settings.soundEnabled)
             .putBoolean("haptics_enabled", settings.hapticsEnabled)
@@ -86,6 +91,7 @@ internal class SettingsStore(context: Context) {
             .putString("retro_frame_mode", settings.retroFrameMode.name)
             .putBoolean("light_leak_enabled", settings.lightLeakEnabled)
             .putBoolean("lofi_audio_enabled", settings.lofiAudioEnabled)
+            .putBoolean("show_retro_display", settings.showRetroDisplay)
             .apply()
     }
 

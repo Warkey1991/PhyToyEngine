@@ -33,9 +33,10 @@ internal class SettingsOverlay(
     private val store: SettingsStore,
     var onDismiss: () -> Unit = {},
     var onChanged: (SettingsSnapshot) -> Unit = {},
-    var onRestorePurchases: () -> Unit = {},
+    var onRestorePurchases: (() -> Unit)? = null,
     var canUseStyle: (CameraStyle) -> Boolean = { true },
     var isAllCamerasUnlocked: () -> Boolean = { false },
+    var onOriginalSelected: () -> Unit = {},
     var onAllCamerasSelected: () -> Unit = {},
     var onLockedStyleSelected: (CameraStyle) -> Unit = {},
 ) : FrameLayout(activity) {
@@ -47,38 +48,8 @@ internal class SettingsOverlay(
     private var previousFocus: View? = null
     private var moreShowing = false
     private var mainScrollY = 0
-    private val choiceSheetScrim = FrameLayout(activity)
-    private val choiceSheetTitle = TextView(activity)
-    private val choiceSheetMessage = TextView(activity)
-    private val choiceSheetList = LinearLayout(activity)
-    private val choiceSheetScroll = ScrollView(activity)
-    private val choiceSheetContent = LinearLayout(activity)
-    private val choiceSheetCancel = TextView(activity)
-    private val choiceSheetCard = object : LinearLayout(activity) {
-        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val mode = MeasureSpec.getMode(heightMeasureSpec)
-            val available = MeasureSpec.getSize(heightMeasureSpec)
-            if (mode != MeasureSpec.UNSPECIFIED && available > 0) {
-                val maxHeight = (available - dp(60)).coerceAtLeast(dp(140))
-                val childWidth = (MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight).coerceAtLeast(0)
-                val childWidthSpec = MeasureSpec.makeMeasureSpec(childWidth, MeasureSpec.EXACTLY)
-                val unbounded = MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST)
-                choiceSheetTitle.measure(childWidthSpec, unbounded)
-                var fixedHeight = paddingTop + paddingBottom + choiceSheetTitle.measuredHeight
-                if (choiceSheetCancel.visibility != GONE) {
-                    choiceSheetCancel.measure(childWidthSpec, unbounded)
-                    val cancelLp = choiceSheetCancel.layoutParams as MarginLayoutParams
-                    fixedHeight += choiceSheetCancel.measuredHeight + cancelLp.topMargin + cancelLp.bottomMargin
-                }
-                val scrollBudget = (maxHeight - fixedHeight).coerceAtLeast(dp(48))
-                choiceSheetScroll.measure(childWidthSpec, MeasureSpec.makeMeasureSpec(scrollBudget, MeasureSpec.AT_MOST))
-                val totalHeight = (fixedHeight + choiceSheetScroll.measuredHeight).coerceAtMost(maxHeight)
-                setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), totalHeight)
-            } else {
-                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-            }
-        }
-    }
+    private var hapticsEnabled = true
+    private val bottomSheet = ToviBottomSheet(activity)
     private var settings = store.load()
     private var purchaseResult: CharSequence? = null
     private var activeGroup: LinearLayout? = null
@@ -97,6 +68,15 @@ internal class SettingsOverlay(
     }
 
     fun isShowing(): Boolean = visibility == VISIBLE
+
+    fun setHapticsEnabled(enabled: Boolean) {
+        hapticsEnabled = enabled
+        bottomSheet.setHapticsEnabled(enabled)
+    }
+
+    fun completeOriginalSelection() {
+        if (isShowing() && isAllCamerasUnlocked()) change(settings.copy(keepOriginal = true), refresh = true)
+    }
 
     fun showPurchaseResult(message: CharSequence) {
         purchaseResult = message
@@ -226,10 +206,7 @@ internal class SettingsOverlay(
     /** Both the toolbar and system Back pop the secondary page first. */
     fun handleBack(): Boolean {
         if (!isShowing()) return false
-        if (choiceSheetScrim.visibility == VISIBLE) {
-            dismissChoiceSheet()
-            return true
-        }
+        if (bottomSheet.dismiss()) return true
         if (!moreShowing) return dismiss()
         moreShowing = false
         rebuild()
@@ -289,89 +266,56 @@ internal class SettingsOverlay(
         toggle(R.id.settings_grid, R.string.design_settings_grid, R.string.design_settings_grid_hint,
             settings.gridEnabled, SettingsRowIcon.GRID) { change(settings.copy(gridEnabled = it)) }
         val proLocked = BuildConfig.HAS_IN_APP_PURCHASES && !isAllCamerasUnlocked()
-        customChoiceRow(
-            id = ID_DATE_STAMP,
-            title = ToviStrings.pick("复古日期戳", "쿼츠 날짜 스탬프", "クォーツ日付スタンプ", "Quartz date stamp"),
-            value = dateStampLabel(settings.dateStampMode),
-            hint = ToviStrings.pick(
-                "在取景器、照片与 8mm 视频右下角印上发光复古日期",
-                "뷰파인더·사진·8mm 영상 우하단에 발광 레트로 날짜 표시",
-                "ファインダー・写真・8mm動画の右下に発光日付を印字",
-                "Live viewfinder + glowing retro date on photos & 8mm video",
-            ),
-            icon = SettingsRowIcon.HISTORY,
-        ) { chooseDateStamp() }
-        customChoiceRow(
-            id = ID_RETRO_FRAME,
-            title = ToviStrings.pick("复古相框", "레트로 프레임", "レトロフレーム", "Retro frame border"),
-            value = frameModeLabel(settings.retroFrameMode),
-            hint = if (proLocked) ToviStrings.pick(
-                "35mm 齿孔、拍立得白边或 CCD 框（预览免费 · PRO 无限保存）",
-                "35mm 필름·즉석 화이트·CCD 프레임 (미리보기 무료 · PRO 무제한)",
-                "35mm・ポラロイド白枠・CCD枠（プレビュー無料・PRO 無制限）",
-                "35mm sprockets, instant border, or CCD HUD (Free preview · Pro unlimited)",
-            ) else ToviStrings.pick(
-                "为成片与 8mm 视频加上 35mm 齿孔、拍立得白边或 CCD 取景框",
-                "사진과 8mm 영상에 35mm 필름·즉석 화이트·CCD 프레임 적용",
-                "写真と8mm動画に35mm・白枠・CCDファインダー枠を適用",
-                "Wrap photos & 8mm clips in 35mm sprockets, instant border, or CCD finder",
-            ),
-            icon = SettingsRowIcon.CAMERA,
-        ) { chooseRetroFrame() }
-        customToggleRow(
-            id = ID_LIGHT_LEAK,
-            title = ToviStrings.pick("随机漏光", "필름 빛샘", "フィルム光漏れ", "Film light leak"),
-            hint = if (proLocked) ToviStrings.pick(
-                "胶片红橙漏光晕染（实时预览免费 · PRO 无限保存）",
-                "따뜻한 크림슨·앰버 필름 빛샘 (미리보기 무료 · PRO 무제한)",
-                "フィルムの赤橙光漏れ（プレビュー無料・PRO 無制限保存）",
-                "Warm crimson-amber film light leaks (Free preview · Pro unlimited)",
-            ) else ToviStrings.pick(
-                "为照片与 8mm 视频叠加胶片红橙漏光晕染",
-                "사진과 8mm 영상에 아날로그 필름 빛샘 효과 추가",
-                "写真と8mm動画に暖色のフィルム光漏れを演出",
-                "Add warm crimson-amber film-door light leaks",
-            ),
-            checked = settings.lightLeakEnabled,
-            icon = SettingsRowIcon.REVIEW,
-        ) { change(settings.copy(lightLeakEnabled = it)) }
-        customToggleRow(
-            id = ID_LOFI_AUDIO,
-            title = ToviStrings.pick("Lo-Fi 复古音频", "Lo-Fi 빈티지 오디오", "Lo-Fi レトロ音声", "Lo-Fi vintage audio"),
-            hint = ToviStrings.pick(
-                "导入视频转 8mm 时施加老式磁带与低保真收音滤镜",
-                "동영상 8mm 변환 시 아날로그 테이프 Lo-Fi 사운드 적용",
-                "動画の8mm変換時にレトロなテープ音声フィルターを適用",
-                "Apply warm analog camcorder tape DSP when converting videos to 8mm",
-            ),
-            checked = settings.lofiAudioEnabled,
-            icon = SettingsRowIcon.SOUND,
-        ) { change(settings.copy(lofiAudioEnabled = it)) }
+        customToggleRow(ID_DOUBLE_TAP, context.getString(R.string.double_tap_flip),
+            context.getString(R.string.flip_hint), settings.doubleTapFlip, SettingsRowIcon.CAMERA) {
+            change(settings.copy(doubleTapFlip = it))
+        }
         customToggleRow(
             id = ID_KEEP_ORIGINAL,
-            title = ToviStrings.pick("同时保留原图", "원본 사진 동시 저장", "元写真も同時保存", "Keep original photo") +
-                if (proLocked) " · PRO" else "",
-            hint = if (proLocked) ToviStrings.pick(
-                "PRO 专属：拍照时同步保存一份未套用风格的原始照片",
-                "PRO 전용: 촬영 시 필터 없는 원본 사진도 함께 저장",
-                "PRO限定：撮影時に未加工の元写真もアルバムに同時保存",
-                "Pro feature: also save an unprocessed original photo to gallery",
-            ) else ToviStrings.pick(
-                "拍照时同步在相册保存一份未套用风格的原始照片",
-                "촬영 시 필터 없는 원본 사진도 갤러리에 함께 저장",
-                "撮影時に未加工の元写真もアルバムに同時保存",
-                "Also save an unprocessed original photo to gallery",
-            ),
+            title = context.getString(R.string.keep_jpeg) + if (proLocked) " · PRO" else "",
+            hint = context.getString(R.string.jpeg_detail),
             checked = settings.keepOriginal && !proLocked,
             icon = SettingsRowIcon.PHOTO,
         ) { enabled ->
             if (proLocked && enabled) {
                 rebuild()
-                onAllCamerasSelected()
+                onOriginalSelected()
             } else {
                 change(settings.copy(keepOriginal = enabled))
             }
         }
+
+        // Dedicated Darkroom & Finishing section separates creative presets from core shooting mechanics.
+        section(R.string.darkroom)
+        val fxHint = context.getString(if (proLocked) R.string.fx_terms else R.string.fx_media)
+        customChoiceRow(
+            id = ID_DATE_STAMP,
+            title = context.getString(R.string.fx_date),
+            value = dateStampLabel(settings.dateStampMode),
+            hint = context.getString(R.string.fx_media),
+            icon = SettingsRowIcon.HISTORY,
+        ) { chooseDateStamp() }
+        customChoiceRow(
+            id = ID_RETRO_FRAME,
+            title = context.getString(R.string.fx_frame),
+            value = frameModeLabel(settings.retroFrameMode),
+            hint = fxHint,
+            icon = SettingsRowIcon.CAMERA,
+        ) { chooseRetroFrame() }
+        customToggleRow(
+            id = ID_LIGHT_LEAK,
+            title = context.getString(R.string.fx_leak),
+            hint = fxHint,
+            checked = settings.lightLeakEnabled,
+            icon = SettingsRowIcon.REVIEW,
+        ) { change(settings.copy(lightLeakEnabled = it)) }
+        customToggleRow(
+            id = ID_LOFI_AUDIO,
+            title = "Lo-Fi",
+            hint = context.getString(R.string.lofi_hint),
+            checked = settings.lofiAudioEnabled,
+            icon = SettingsRowIcon.SOUND,
+        ) { change(settings.copy(lofiAudioEnabled = it)) }
 
         section(R.string.settings_section_experience)
         toggle(R.id.settings_haptics, R.string.design_settings_haptics, R.string.design_settings_haptics_hint,
@@ -380,6 +324,13 @@ internal class SettingsOverlay(
             settings.soundEnabled, SettingsRowIcon.SOUND) { change(settings.copy(soundEnabled = it)) }
         toggle(R.id.settings_review, R.string.settings_review, R.string.design_settings_review_hint,
             settings.reviewAfterCapture, SettingsRowIcon.REVIEW) { change(settings.copy(reviewAfterCapture = it)) }
+        customToggleRow(
+            id = ID_RETRO_DISPLAY,
+            title = context.getString(R.string.settings_retro_display),
+            hint = context.getString(R.string.settings_retro_display_hint),
+            checked = settings.showRetroDisplay,
+            icon = SettingsRowIcon.INFO,
+        ) { change(settings.copy(showRetroDisplay = it)) }
 
         section(R.string.settings_section_information)
         if (BuildConfig.HAS_IN_APP_PURCHASES) {
@@ -389,8 +340,10 @@ internal class SettingsOverlay(
             allCamerasControl = allRow
             allCamerasTitle = (allRow.getChildAt(1) as LinearLayout).getChildAt(0) as TextView
             addControl(allRow)
-            action(R.id.settings_restore_purchases, R.string.settings_restore_purchases,
-                R.string.design_settings_restore_hint, SettingsRowIcon.PURCHASES) { onRestorePurchases() }
+            onRestorePurchases?.let { restore ->
+                action(R.id.settings_restore_purchases, R.string.settings_restore_purchases,
+                    R.string.design_settings_restore_hint, SettingsRowIcon.PURCHASES, restore)
+            }
             (purchaseNotice.parent as? ViewGroup)?.removeView(purchaseNotice)
             purchaseNotice.text = purchaseResult ?: ""
             purchaseNotice.visibility = if (purchaseResult.isNullOrBlank()) GONE else VISIBLE
@@ -442,24 +395,24 @@ internal class SettingsOverlay(
     private fun isZh(): Boolean = java.util.Locale.getDefault().language == "zh"
 
     private fun dateStampLabel(mode: DateStampMode): String = when (mode) {
-        DateStampMode.OFF -> ToviStrings.pick("关闭", "끔", "オフ", "Off")
-        DateStampMode.TODAY -> ToviStrings.pick("当前日期", "오늘 날짜", "今日の日付", "Today")
+        DateStampMode.OFF -> context.getString(R.string.fx_off)
+        DateStampMode.TODAY -> context.getString(R.string.fx_today)
         DateStampMode.Y1998 -> "'98"
         DateStampMode.Y2006 -> "'06"
         DateStampMode.Y2009 -> "'09"
     }
 
     private fun frameModeLabel(mode: RetroFrameMode): String = when (mode) {
-        RetroFrameMode.NONE -> ToviStrings.pick("无相框", "없음", "なし", "None")
-        RetroFrameMode.FILM_35MM -> ToviStrings.pick("35mm 胶片齿孔", "35mm 필름", "35mm フィルム", "35mm Film")
-        RetroFrameMode.POLAROID -> ToviStrings.pick("拍立得白边", "즉석 화이트", "ポラロイド白枠", "Instant Border")
-        RetroFrameMode.CCD_VIEWFINDER -> ToviStrings.pick("CCD 取景框", "CCD 뷰파인더", "CCD ファインダー", "CCD Viewfinder")
+        RetroFrameMode.NONE -> context.getString(R.string.fx_off)
+        RetroFrameMode.FILM_35MM -> "35mm"
+        RetroFrameMode.POLAROID -> context.getString(R.string.fx_instant)
+        RetroFrameMode.CCD_VIEWFINDER -> "CCD"
     }
 
     private fun chooseRetroFrame() {
         val modes = RetroFrameMode.entries
         showDarkChoiceSheet(
-            title = ToviStrings.pick("复古相框", "레트로 프레임", "レトロフレーム", "Retro frame border"),
+            title = context.getString(R.string.fx_frame),
             labels = modes.map(::frameModeLabel).toTypedArray(),
             selected = modes.indexOf(settings.retroFrameMode),
         ) { which ->
@@ -470,7 +423,7 @@ internal class SettingsOverlay(
     private fun chooseDateStamp() {
         val modes = DateStampMode.entries
         showDarkChoiceSheet(
-            title = ToviStrings.pick("复古日期戳", "쿼츠 날짜 스탬프", "クォーツ日付スタンプ", "Quartz date stamp"),
+            title = context.getString(R.string.fx_date),
             labels = modes.map(::dateStampLabel).toTypedArray(),
             selected = modes.indexOf(settings.dateStampMode),
         ) { which ->
@@ -544,29 +497,21 @@ internal class SettingsOverlay(
     }
 
     private fun customToggleRow(id: Int, title: String, hint: String, checked: Boolean, icon: SettingsRowIcon, onChanged: (Boolean) -> Unit) {
-        val labelText = SpannableStringBuilder(title).apply {
-            setSpan(TypefaceSpan("sans-serif-medium"), 0, length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
-            append('\n')
-            val start = length
-            append(hint)
-            setSpan(RelativeSizeSpan(10.5f / 13f), start, length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
-            setSpan(ForegroundColorSpan(MUTED), start, length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
-        }
-        val control = Switch(activity).apply {
-            this.id = id
-            text = labelText
-            textSize = 13f
-            minHeight = dp(56)
-            gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            includeFontPadding = false
-            setSingleLine(false)
-            setLineSpacing(dp(1).toFloat(), 1f)
-            switchPadding = dp(10)
-            setPadding(dp(6), dp(7), dp(6), dp(7))
-            setTextColor(FOREGROUND)
-            background = touchBackground()
-            setCompoundDrawablesRelativeWithIntrinsicBounds(SettingsIconDrawable(activity, icon), null, null, null)
-            compoundDrawablePadding = dp(10)
+        addControl(buildToggleRow(id, title, hint, checked, icon, onChanged))
+    }
+
+    /** Uniform custom toggle row that aligns icons, multi-line labels, and switches identically across all Android ROMs. */
+    private fun buildToggleRow(
+        id: Int,
+        title: String,
+        hint: String,
+        initialChecked: Boolean,
+        icon: SettingsRowIcon,
+        onChanged: (Boolean) -> Unit,
+    ): LinearLayout {
+        var currentChecked = initialChecked
+        val switchWidget = Switch(activity).apply {
+            text = ""
             showText = false
             splitTrack = false
             switchMinWidth = dp(42)
@@ -581,10 +526,66 @@ internal class SettingsOverlay(
                 addState(intArrayOf(), switchTrack(0xFF44464C.toInt()))
             }
             trackTintList = null
-            isChecked = checked
-            setOnCheckedChangeListener { _, value -> onChanged(value) }
+            isChecked = initialChecked
+            isClickable = false
+            isFocusable = false
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        addControl(control)
+        return LinearLayout(activity).apply {
+            this.id = id
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(56)
+            setPadding(dp(6), dp(7), dp(6), dp(7))
+            isClickable = true
+            isFocusable = true
+            isSelected = initialChecked
+            background = touchBackground()
+            contentDescription = "$title, $hint"
+            accessibilityDelegate = object : View.AccessibilityDelegate() {
+                override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                    info.className = Switch::class.java.name
+                    info.isCheckable = true
+                    info.isChecked = currentChecked
+                }
+            }
+            addView(ImageView(activity).apply {
+                setImageDrawable(SettingsIconDrawable(activity, icon))
+                importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(10) })
+            val copy = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            }
+            copy.addView(TextView(activity).apply {
+                text = title
+                textSize = 13f
+                setTextColor(FOREGROUND)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                includeFontPadding = false
+                setLineSpacing(dp(2).toFloat(), 1f)
+            })
+            copy.addView(TextView(activity).apply {
+                text = hint
+                textSize = 10.5f
+                setTextColor(MUTED)
+                includeFontPadding = false
+                setLineSpacing(dp(2).toFloat(), 1f)
+                setPadding(0, dp(3), 0, 0)
+            })
+            addView(copy, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            addView(switchWidget, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                marginStart = dp(10)
+            })
+            setOnClickListener {
+                if (hapticsEnabled) performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                currentChecked = !currentChecked
+                isSelected = currentChecked
+                switchWidget.isChecked = currentChecked
+                onChanged(currentChecked)
+            }
+        }
     }
 
     private fun section(title: Int) {
@@ -683,39 +684,7 @@ internal class SettingsOverlay(
     private fun toggle(
         id: Int, title: Int, hint: Int, checked: Boolean, icon: SettingsRowIcon, changed: (Boolean) -> Unit,
     ) {
-        val control = Switch(activity).apply {
-            this.id = id
-            text = controlText(title, hint)
-            textSize = 13f
-            minHeight = dp(56)
-            gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            includeFontPadding = false
-            setSingleLine(false)
-            setLineSpacing(dp(1).toFloat(), 1f)
-            switchPadding = dp(10)
-            setPadding(dp(6), dp(7), dp(6), dp(7))
-            setTextColor(FOREGROUND)
-            background = touchBackground()
-            setCompoundDrawablesRelativeWithIntrinsicBounds(SettingsIconDrawable(activity, icon), null, null, null)
-            compoundDrawablePadding = dp(10)
-            showText = false
-            splitTrack = false
-            switchMinWidth = dp(42)
-            thumbDrawable = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(FOREGROUND)
-                setSize(dp(22), dp(22))
-            }
-            thumbTintList = ColorStateList.valueOf(FOREGROUND)
-            trackDrawable = StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_checked), switchTrack(ACCENT))
-                addState(intArrayOf(), switchTrack(0xFF44464C.toInt()))
-            }
-            trackTintList = null
-            isChecked = checked
-            setOnCheckedChangeListener { _, value -> changed(value) }
-        }
-        addControl(control)
+        addControl(buildToggleRow(id, displayText(title), displayText(hint), checked, icon, changed))
     }
 
     private fun switchTrack(color: Int) = GradientDrawable().apply {
@@ -778,114 +747,19 @@ internal class SettingsOverlay(
     }
 
     private fun setupChoiceSheet() {
-        choiceSheetScrim.apply {
-            visibility = GONE
-            setBackgroundColor(0xB3000000.toInt())
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { dismissChoiceSheet() }
-        }
-        choiceSheetCard.apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(16), dp(16), dp(14))
-            background = GradientDrawable().apply {
-                setColor(0xFF15161B.toInt())
-                cornerRadius = dp(20).toFloat()
-                setStroke(1, 0x44FFC629)
-            }
-            isClickable = true
-        }
-        choiceSheetTitle.apply {
-            textSize = 15f
-            setTextColor(ACCENT)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            includeFontPadding = false
-            setPadding(dp(6), 0, dp(6), dp(10))
-        }
-        choiceSheetCard.addView(choiceSheetTitle, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        choiceSheetContent.orientation = LinearLayout.VERTICAL
-        choiceSheetMessage.apply {
-            textSize = 13.5f
-            setTextColor(FOREGROUND)
-            setLineSpacing(dp(3).toFloat(), 1f)
-            setPadding(dp(6), 0, dp(6), dp(12))
-            visibility = GONE
-        }
-        choiceSheetContent.addView(choiceSheetMessage, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        choiceSheetList.orientation = LinearLayout.VERTICAL
-        choiceSheetContent.addView(choiceSheetList, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        choiceSheetScroll.apply {
-            isVerticalScrollBarEnabled = false
-            addView(choiceSheetContent, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        }
-        choiceSheetCard.addView(choiceSheetScroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        choiceSheetCancel.apply {
-            text = ToviStrings.cancelLabel()
-            textSize = 13.5f
-            setTextColor(MUTED)
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            gravity = Gravity.CENTER
-            minimumHeight = dp(48)
-            background = touchBackground()
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { dismissChoiceSheet() }
-        }
-        choiceSheetCard.addView(choiceSheetCancel, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-            topMargin = dp(8)
-        })
-        choiceSheetScrim.addView(choiceSheetCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
-            setMargins(dp(12), dp(24), dp(12), dp(12))
-        })
-        addView(choiceSheetScrim, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addView(bottomSheet, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
 
     private fun showDarkChoiceSheet(title: String, labels: Array<String>, selected: Int, chosen: (Int) -> Unit) {
-        choiceSheetTitle.text = title
-        choiceSheetMessage.visibility = GONE
-        choiceSheetCancel.text = ToviStrings.cancelLabel()
-        choiceSheetCancel.visibility = VISIBLE
-        choiceSheetList.removeAllViews()
-        labels.forEachIndexed { index, text ->
-            val isSel = index == selected
-            val row = LinearLayout(activity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                minimumHeight = dp(48)
-                setPadding(dp(12), dp(10), dp(12), dp(10))
-                background = if (isSel) GradientDrawable().apply {
-                    setColor(0x22FFC629)
-                    cornerRadius = dp(12).toFloat()
-                    setStroke(1, 0x66FFC629)
-                } else touchBackground()
-                isClickable = true
-                isFocusable = true
-                setOnClickListener {
-                    dismissChoiceSheet()
+        bottomSheet.showChoices(
+            title = title,
+            items = labels.mapIndexed { index, text ->
+                ToviBottomSheet.ChoiceItem(label = text, selected = index == selected) {
                     chosen(index)
                 }
-            }
-            row.addView(TextView(activity).apply {
-                this.text = text
-                textSize = 13.5f
-                setTextColor(if (isSel) ACCENT else FOREGROUND)
-                typeface = Typeface.create("sans-serif-medium", if (isSel) Typeface.BOLD else Typeface.NORMAL)
-                includeFontPadding = false
-            }, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-            if (isSel) {
-                row.addView(TextView(activity).apply {
-                    this.text = "✓"
-                    textSize = 15f
-                    setTextColor(ACCENT)
-                    typeface = Typeface.DEFAULT_BOLD
-                    includeFontPadding = false
-                })
-            }
-            choiceSheetList.addView(row, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                if (index > 0) topMargin = dp(4)
-            })
-        }
-        revealChoiceSheet()
+            },
+            cancelLabel = context.getString(R.string.settings_cancel),
+        )
     }
 
     private fun showDarkMessageSheet(
@@ -898,57 +772,28 @@ internal class SettingsOverlay(
         cancelLabel: String?,
         onAction: () -> Unit,
     ) {
-        choiceSheetTitle.text = title
-        choiceSheetMessage.text = message
-        choiceSheetMessage.visibility = VISIBLE
-        choiceSheetList.removeAllViews()
-        val actionFill = GradientDrawable().apply {
-            setColor(actionFillColor)
-            cornerRadius = dp(12).toFloat()
-            if (actionStrokeColor != null) setStroke(1, actionStrokeColor)
-        }
-        val mask = GradientDrawable().apply {
-            setColor(0xFFFFFFFF.toInt())
-            cornerRadius = dp(12).toFloat()
-        }
-        val actionBtn = TextView(activity).apply {
-            text = actionLabel
-            textSize = 14f
-            setTextColor(actionTextColor)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            gravity = Gravity.CENTER
-            minimumHeight = dp(48)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = RippleDrawable(ColorStateList.valueOf(0x28FFFFFF), actionFill, mask)
-            isClickable = true
-            isFocusable = true
-            setOnClickListener {
-                dismissChoiceSheet()
-                onAction()
-            }
-        }
-        choiceSheetList.addView(actionBtn, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        if (cancelLabel != null) {
-            choiceSheetCancel.text = cancelLabel
-            choiceSheetCancel.visibility = VISIBLE
-        } else {
-            choiceSheetCancel.visibility = GONE
-        }
-        revealChoiceSheet()
-    }
-
-    private fun revealChoiceSheet() {
-        choiceSheetScroll.scrollTo(0, 0)
-        choiceSheetScrim.animate().cancel()
-        choiceSheetScrim.visibility = VISIBLE
-        choiceSheetScrim.alpha = 0f
-        choiceSheetScrim.animate().alpha(1f).setDuration(140L).start()
+        bottomSheet.showActions(
+            title = title,
+            message = message,
+            actions = listOf(
+                ToviBottomSheet.ActionItem(
+                    label = actionLabel,
+                    textColor = actionTextColor,
+                    fillColor = actionFillColor,
+                    strokeColor = actionStrokeColor,
+                    bold = true,
+                    onClick = {
+                        bottomSheet.dismiss()
+                        onAction()
+                    },
+                ),
+            ),
+            cancelLabel = cancelLabel,
+        )
     }
 
     private fun dismissChoiceSheet() {
-        choiceSheetScrim.animate().cancel()
-        if (choiceSheetScrim.visibility != VISIBLE) return
-        choiceSheetScrim.visibility = GONE
+        bottomSheet.dismiss()
     }
 
     private fun confirmReset() {
@@ -1020,10 +865,12 @@ internal class SettingsOverlay(
         private val FOREGROUND = ToviTheme.TEXT
         private val MUTED = ToviTheme.MUTED
         private val ACCENT = ToviTheme.PRIMARY
+        private val ID_DOUBLE_TAP = View.generateViewId()
         private val ID_DATE_STAMP = View.generateViewId()
         private val ID_RETRO_FRAME = View.generateViewId()
         private val ID_LIGHT_LEAK = View.generateViewId()
         private val ID_LOFI_AUDIO = View.generateViewId()
         private val ID_KEEP_ORIGINAL = View.generateViewId()
+        private val ID_RETRO_DISPLAY = View.generateViewId()
     }
 }

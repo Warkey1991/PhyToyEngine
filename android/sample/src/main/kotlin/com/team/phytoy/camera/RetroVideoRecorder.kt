@@ -32,10 +32,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal class RetroVideoRecorder(private val context: Context) {
     data class SavedVideo(val uri: Uri, val displayName: String, val durationSeconds: Int)
 
+    // Keep the session busy until the MP4 is published and its trial is accounted for.
+    private val active = AtomicBoolean(false)
     private val running = AtomicBoolean(false)
     private var worker: Thread? = null
 
-    fun isRecording(): Boolean = running.get()
+    fun isRecording(): Boolean = active.get()
 
     fun start(
         engineProvider: () -> PhyToyCameraSession?,
@@ -52,7 +54,8 @@ internal class RetroVideoRecorder(private val context: Context) {
         onTickSeconds: (Int) -> Unit,
         onFinished: (Result<SavedVideo>) -> Unit,
     ) {
-        if (!running.compareAndSet(false, true)) return
+        if (!active.compareAndSet(false, true)) return
+        running.set(true)
         val width = if (portrait) 480 else 640
         val height = if (portrait) 640 else 480
         worker = Thread({
@@ -66,7 +69,7 @@ internal class RetroVideoRecorder(private val context: Context) {
                 )
             }
             running.set(false)
-            onFinished(result)
+            try { onFinished(result) } finally { active.set(false) }
         }, "PhyToy8mmVideo").also { it.start() }
     }
 

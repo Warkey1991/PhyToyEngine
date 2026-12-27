@@ -9,4 +9,10 @@
     <item name="gallery_tab_gallery" type="id" />
     <item name="gallery_tab_settings" type="id" />
     <item name="gallery_state_action" type="id" />
+    <item name="gallery_favorites" type="id" />
+    <item name="gallery_camera_filter" type="id" />
+    <item name="review_compare" type="id" />
+    <item name="review_delete_original" type="id" />
+    <item name="review_delete_finished" type="id" />
+    <item name="camera_pin" type="id" />
 </resources>

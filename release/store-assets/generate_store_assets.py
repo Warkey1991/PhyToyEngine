@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rebuild original ToviCam store artwork using Pillow; no downloaded imagery."""
+"""Rebuild the archived feature graphic and verify the current Tovi Camera store icon."""
 
 from __future__ import annotations
 
@@ -12,13 +12,8 @@ from PIL import Image, ImageCms, ImageDraw, ImageFont
 ROOT = Path(__file__).resolve().parent
 SCALE = 4
 GOLD = "#F4B942"
-ICON_BACKGROUND = "#171717"
 BACKGROUND = "#172019"
 CREAM = "#F4EEDC"
-CAMERA_PATH = (
-    "M13,14h7l2,-3h6l2,3h5c2.2,0 4,1.8 4,4v17c0,2.2 -1.8,4 -4,4"
-    "H13c-2.2,0 -4,-1.8 -4,-4V18c0,-2.2 1.8,-4 4,-4z"
-)
 FRAMES = (
     dict(x=627, y=144, w=176, h=242, angle=-10, paper="#7D897E", sky="#2C3A30", sun="#BCC5B7", land="#556658"),
     dict(x=689, y=104, w=176, h=242, angle=4, paper="#C3A264", sky="#99763D", sun="#EED391", land="#4D5C3D"),
@@ -39,56 +34,9 @@ def font_path(bold: bool) -> Path:
     raise FileNotFoundError("Install Arial, Liberation Sans or DejaVu Sans to render the editable artwork.")
 
 
-def cubic(start, first, second, end):
-    points = []
-    for step in range(1, 33):
-        t = step / 32
-        a = 1 - t
-        points.append(tuple(a**3 * start[i] + 3 * a*a*t * first[i] + 3*a*t*t * second[i] + t**3 * end[i] for i in (0, 1)))
-    return points
-
-
-def camera_points():
-    points = [(13, 14), (20, 14), (22, 11), (28, 11), (30, 14), (35, 14)]
-    points.extend(cubic((35, 14), (37.2, 14), (39, 15.8), (39, 18)))
-    points.append((39, 35))
-    points.extend(cubic((39, 35), (39, 37.2), (37.2, 39), (35, 39)))
-    points.append((13, 39))
-    points.extend(cubic((13, 39), (10.8, 39), (9, 37.2), (9, 35)))
-    points.append((9, 18))
-    points.extend(cubic((9, 18), (9, 15.8), (10.8, 14), (13, 14)))
-    return points
-
-
 def save_png(image: Image.Image, filename: str):
     profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
     image.save(ROOT / filename, icc_profile=profile, optimize=True)
-
-
-def render_icon():
-    image = Image.new("RGBA", (512 * SCALE, 512 * SCALE), ICON_BACKGROUND)
-    draw = ImageDraw.Draw(image)
-    tx, ty, size = -20, -31.5, 11.5
-    points = [((x * size + tx) * SCALE, (y * size + ty) * SCALE) for x, y in camera_points()]
-    draw.polygon(points, fill=GOLD)
-    cx, cy = (24 * size + tx) * SCALE, (26 * size + ty) * SCALE
-    for radius, fill in ((8, ICON_BACKGROUND), (5, GOLD)):
-        r = radius * size * SCALE
-        draw.ellipse((cx-r, cy-r, cx+r, cy+r), fill=fill)
-    image = image.resize((512, 512), Image.Resampling.LANCZOS)
-    save_png(image, "store-icon.png")
-    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
-  <title id="title">ToviCam store icon</title>
-  <desc id="desc">Original yellow camera mark with concentric lens rings on a full square charcoal background.</desc>
-  <rect width="512" height="512" fill="{ICON_BACKGROUND}"/>
-  <g transform="translate({tx} {ty}) scale({size})">
-    <path d="{CAMERA_PATH}" fill="{GOLD}"/>
-    <circle cx="24" cy="26" r="8" fill="{ICON_BACKGROUND}"/>
-    <circle cx="24" cy="26" r="5" fill="{GOLD}"/>
-  </g>
-</svg>
-'''
-    (ROOT / "store-icon.svg").write_text(svg, encoding="utf-8")
 
 
 def frame_geometry(frame):
@@ -188,6 +136,6 @@ if __name__ == "__main__":
     parser.add_argument("--verify-only", action="store_true")
     arguments = parser.parse_args()
     if not arguments.verify_only:
-        render_icon()
+        # tools/prepare_tovi_icons.cjs owns the store and launcher icons.
         render_feature()
     verify()

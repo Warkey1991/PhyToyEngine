@@ -36,7 +36,7 @@
     <string name="camera_first_use_done">확인</string>
     <string name="camera_first_use_hint">뷰파인더를 탭하여 초점을 맞추고 위아래로 스와이프하여 밝기를 조절하세요. EV 또는 줌을 탭하면 정밀하게 조절할 수 있습니다.</string>
     <string name="camera_gallery_action">사진 보기</string>
-    <string name="camera_header_description">ToviCam. 현재 스타일: %1$s</string>
+    <string name="camera_header_description">Tovi Camera. 현재 스타일: %1$s</string>
     <string name="camera_overheated">기기 온도가 높습니다. 온도가 내려갈 때까지 기다려 주세요. 뷰파인더는 자동으로 다시 시작됩니다.</string>
     <string name="camera_preview_stalled">뷰파인더 업데이트가 멈췄습니다. 카메라를 다시 시작해 주세요.</string>
     <string name="camera_preview_style">무료 실시간 미리보기 · 잠금 해제 후 사진 저장 가능</string>
@@ -149,7 +149,7 @@
     <string name="metrics_waiting">엔진 프레임 대기 중</string>
     <string name="no_photo_yet">사진을 촬영하면 여기에 첫 사진이 표시됩니다</string>
     <string name="permission_allow_camera">카메라 허용</string>
-    <string name="permission_camera_body">ToviCam은 뷰파인더와 직접 촬영하는 사진에 카메라를 사용합니다. 이미지는 기기에서 처리되며 사진은 Pictures/PhyToy에 저장됩니다.</string>
+    <string name="permission_camera_body">Tovi Camera은 뷰파인더와 직접 촬영하는 사진에 카메라를 사용합니다. 이미지는 기기에서 처리되며 사진은 Pictures/PhyToy에 저장됩니다.</string>
     <string name="permission_camera_title">카메라 켜기</string>
     <string name="permission_continue">계속</string>
     <string name="permission_not_now">나중에</string>
@@ -179,12 +179,12 @@
     <string name="photo_zoom_reset">화면에 맞추기</string>
     <string name="photo_zoom_state">줌 %1$.1f배</string>
     <string name="preparing_capture">초점과 노출 고정 중…</string>
-    <string name="privacy_channel_body">업데이트: 2026년 10월 6일\n\n카메라 접근은 화면에 표시되는 뷰파인더와 사용자가 직접 촬영하는 사진에 사용됩니다. 이미지는 기기에서 처리되며 임시 프레임은 세션이 종료되면 해제됩니다. 앱은 위치 또는 마이크 접근을 요청하지 않습니다.\n\n사진은 Pictures/PhyToy에 저장됩니다. JPEG 메타데이터에는 촬영 시간, 노출 및 카메라 스타일이 포함되며 위치 정보는 추가하지 않습니다. 앱 또는 시스템 갤러리에서 사진을 삭제할 수 있습니다. 앱을 삭제해도 저장된 사진은 삭제되지 않습니다. 공유 시 선택한 사진만 지정한 앱으로 전달됩니다.\n\n카메라 설정, 권한 상태, 사진 목록 및 보호된 구매 영수증은 기기의 비공개 저장소에 보관됩니다. 앱 저장 공간을 지우면 이 로컬 데이터가 삭제됩니다. 원래 구매한 스토어에서 동일한 %2$s을(를) 사용하여 구매를 복원할 수 있습니다. 다른 스토어의 구매는 자동 이전되지 않습니다.\n\n구매 및 복원에는 %1$s과(와) 네트워크 연결이 필요합니다. 스토어는 자체 약관 및 개인정보처리방침에 따라 결제를 처리하며 ToviCam은 카드 정보를 받지 않습니다. Galaxy Store 버전은 구매 확인을 위해 구매 식별자를 Samsung에 전송합니다. 앱에는 별도 계정, 광고, 사진 업로드 또는 게시자의 분석 서비스가 없습니다. 결제 SDK는 자체 서비스의 진단 데이터를 처리할 수 있습니다. 앱은 로컬 진단 로그를 자동 업로드하지 않습니다.\n\nAndroid 설정 → 앱 → ToviCam → 권한에서 카메라 권한을 취소할 수 있습니다. 지원 메시지는 사용자가 직접 문의를 선택한 경우에만 선택한 이메일 앱을 통해 전송됩니다.</string>
+    <string name="privacy_channel_body">업데이트: 2026년 10월 6일\n\n카메라 접근은 화면에 표시되는 뷰파인더와 사용자가 직접 촬영하는 사진에 사용됩니다. 이미지는 기기에서 처리되며 임시 프레임은 세션이 종료되면 해제됩니다. 앱은 위치 또는 마이크 접근을 요청하지 않습니다.\n\n사진은 Pictures/PhyToy에 저장됩니다. JPEG 메타데이터에는 촬영 시간, 노출 및 카메라 스타일이 포함되며 위치 정보는 추가하지 않습니다. 앱 또는 시스템 갤러리에서 사진을 삭제할 수 있습니다. 앱을 삭제해도 저장된 사진은 삭제되지 않습니다. 공유 시 선택한 사진만 지정한 앱으로 전달됩니다.\n\n카메라 설정, 권한 상태, 사진 목록 및 보호된 구매 영수증은 기기의 비공개 저장소에 보관됩니다. 앱 저장 공간을 지우면 이 로컬 데이터가 삭제됩니다. 원래 구매한 스토어에서 동일한 %2$s을(를) 사용하여 구매를 복원할 수 있습니다. 다른 스토어의 구매는 자동 이전되지 않습니다.\n\n구매 및 복원에는 %1$s과(와) 네트워크 연결이 필요합니다. 스토어는 자체 약관 및 개인정보처리방침에 따라 결제를 처리하며 Tovi Camera은 카드 정보를 받지 않습니다. Galaxy Store 버전은 구매 확인을 위해 구매 식별자를 Samsung에 전송합니다. 앱에는 별도 계정, 광고, 사진 업로드 또는 게시자의 분석 서비스가 없습니다. 결제 SDK는 자체 서비스의 진단 데이터를 처리할 수 있습니다. 앱은 로컬 진단 로그를 자동 업로드하지 않습니다.\n\nAndroid 설정 → 앱 → Tovi Camera → 권한에서 카메라 권한을 취소할 수 있습니다. 지원 메시지는 사용자가 직접 문의를 선택한 경우에만 선택한 이메일 앱을 통해 전송됩니다.</string>
     <string name="processing_photo">%1$s 스타일로 사진 처리 중…</string>
     <string name="product_about_title">카메라 및 촬영 안내</string>
-    <string name="product_info_body">여섯 가지 카메라 스타일을 기기에서 처리합니다. DH 2++ 컬러와 흑백은 무료입니다. 나머지 네 가지는 각각 일회성 구매로 이용할 수 있으며, 촬영 기능을 구매하기 전에 실시간 미리보기를 체험할 수 있습니다.\n\n뷰파인더를 탭하여 초점을 맞추고 위아래로 스와이프하여 노출을 조절하며 핀치하여 줌을 변경하세요. 사진은 Pictures/PhyToy에 저장되며 썸네일을 탭하면 사진 목록에서 확인할 수 있습니다. 설정에서 사진 화질, 구도 격자, 촬영 피드백 및 촬영 후 확인 여부를 선택할 수 있습니다.\n\n미리보기와 사진은 같은 이미지 처리 엔진을 사용합니다. 해상도, 센서 처리 및 무작위 노이즈에 따라 세부 표현은 조금 다를 수 있습니다. 기기 온도가 높아지면 안정성을 위해 미리보기 속도를 조절합니다.\n\n카메라 스타일은 독자적인 해석이며, 인증된 실물 재현이 아니고 어떤 카메라 제조사의 보증도 받지 않았습니다.\n\n엔진 및 앱: MIT 라이선스. 타사 웹사이트의 샘플 사진은 포함하지 않습니다.</string>
+    <string name="product_info_body">뷰파인더를 탭하여 초점을 맞추고 위아래로 스와이프하여 노출을 조절하며 핀치하여 줌을 변경하세요. 사진은 Pictures/PhyToy에 저장되며 썸네일을 탭하면 사진 목록에서 확인할 수 있습니다. 설정에서 사진 화질, 구도 격자, 촬영 피드백 및 촬영 후 확인 여부를 선택할 수 있습니다.\n\n미리보기와 사진은 같은 이미지 처리 엔진을 사용합니다. 해상도, 센서 처리 및 무작위 노이즈에 따라 세부 표현은 조금 다를 수 있습니다. 기기 온도가 높아지면 안정성을 위해 미리보기 속도를 조절합니다.\n\n카메라 스타일은 독자적인 해석이며, 인증된 실물 재현이 아니고 어떤 카메라 제조사의 보증도 받지 않았습니다.\n\n엔진 및 앱: MIT 라이선스. 타사 웹사이트의 샘플 사진은 포함하지 않습니다.</string>
     <string name="product_info_close">닫기</string>
-    <string name="product_info_title">ToviCam · %1$s</string>
+    <string name="product_info_title">Tovi Camera · %1$s</string>
     <string name="product_licenses_title">오픈소스 라이선스</string>
     <string name="product_privacy_title">개인정보 보호</string>
     <string name="product_wordmark">Tovi Camera</string>
@@ -242,7 +242,7 @@
     <string name="review_photo_description">%1$s 스타일로 저장된 사진, %2$d × %3$d픽셀</string>
     <string name="review_position">%1$d / %2$d</string>
     <string name="review_saved_details">%1$s · %2$d × %3$d · 저장됨</string>
-    <string name="settings_about">ToviCam 정보</string>
+    <string name="settings_about">Tovi Camera 정보</string>
     <string name="settings_about_hint">카메라 안내와 앱 정보를 확인합니다.</string>
     <string name="settings_about_short">카메라 안내 및 앱 정보</string>
     <string name="settings_back">뒤로</string>

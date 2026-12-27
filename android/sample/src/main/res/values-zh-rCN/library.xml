@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="album_favorites">只看收藏</string>
+    <string name="all_cameras">全部机型</string>
+    <string name="no_favorites">打开照片点一下爱心，就能在这里找到它。</string>
+    <string name="no_matches">没有符合筛选条件的照片。</string>
+    <string name="reset_filters">清除筛选</string>
+    <string name="photo_original">原图</string>
+    <string name="has_original">含原图</string>
+    <string name="compare_original">长按照片对比 · 查看原图</string>
+    <string name="show_finished">原图 · 返回成片</string>
+    <string name="reuse_camera">用这台再拍</string>
+    <string name="share_finished">分享成片</string>
+    <string name="delete_finished">只删成片，保留原图</string>
+    <string name="delete_original">只删原图，保留成片</string>
+    <string name="delete_single_original">删除原图</string>
+    <string name="pin_camera">收藏并置顶 %1$s</string>
+    <string name="unpin_camera">取消收藏 %1$s</string>
+    <string name="camera_pinned">已将 %1$s 收藏置顶</string>
+    <string name="camera_unpinned">已取消收藏 %1$s</string>
+    <string name="gallery_photos_tab">照片</string>
+    <string name="gallery_videos_tab">8mm 视频</string>
+    <string name="gallery_videos_empty">还没有 8mm 复古视频\n点击取景器顶部 8mm 录制，或导入相册视频转换</string>
+    <string name="gallery_delete_video_confirm">确认从本地相册永久删除这段 8mm 视频？</string>
+    <string name="gallery_delete_selected_confirm">确认永久删除已选中的 %1$d 项作品？</string>
+    <string name="gallery_video_cell_description">8mm 视频，%1$s</string>
+    <string name="gallery_share_video_title">分享 8mm 复古视频</string>
+    <string name="gallery_open_movies_hint">请前往系统相册 Movies/PhyToy 查看</string>
+    <string name="gallery_tab_selected">已选中</string>
+    <string name="gallery_tab_unselected">未选中</string>
+    <string name="focus_mode_auto_hint">自动对焦 AF</string>
+    <string name="focus_mode_distant_hint">远景 1m–∞ · 经典玩具机泛焦模式</string>
+    <string name="focus_mode_macro_hint">微距 4cm · 贴近主体前后移动找焦</string>
+    <string name="sample_lightbox_hint">按住对比原图 · 左右滑动切换场景</string>
+    <string name="settings_retro_display">机顶复古状态条</string>
+    <string name="settings_retro_display_hint">在取景器顶部显示电量、剩余张数与画质数码液晶条</string>
+</resources>

@@ -27,7 +27,7 @@
     <string name="settings_haptics_hint">Use light vibration for camera controls, when enabled in Android settings.</string>
     <string name="settings_review">Review after capture</string>
     <string name="settings_review_hint">Open the photo after saving. Turn off to keep shooting; you can still tap the thumbnail.</string>
-    <string name="settings_about">About ToviCam</string>
+    <string name="settings_about">About Tovi Camera</string>
     <string name="settings_about_hint">Read the camera guide and app information.</string>
     <string name="settings_about_short">Camera guide and app information</string>
     <string name="settings_privacy">Privacy policy</string>

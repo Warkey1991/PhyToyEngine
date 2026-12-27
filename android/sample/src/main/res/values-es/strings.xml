@@ -36,7 +36,7 @@
     <string name="camera_first_use_done">Entendido</string>
     <string name="camera_first_use_hint">Toca el visor para enfocar. Desliza arriba o abajo para ajustar el brillo. Toca EV o zoom para un ajuste preciso.</string>
     <string name="camera_gallery_action">Ver tus fotos</string>
-    <string name="camera_header_description">ToviCam. Estilo actual: %1$s</string>
+    <string name="camera_header_description">Tovi Camera. Estilo actual: %1$s</string>
     <string name="camera_overheated">El dispositivo está demasiado caliente. Déjalo enfriar; el visor se reanudará automáticamente.</string>
     <string name="camera_preview_stalled">El visor dejó de actualizarse. Reinicia la cámara para continuar.</string>
     <string name="camera_preview_style">Vista previa gratuita · Desbloquea para guardar fotos</string>
@@ -149,7 +149,7 @@
     <string name="metrics_waiting">No engine frames yet</string>
     <string name="no_photo_yet">Tu primera foto aparecerá aquí después de hacerla</string>
     <string name="permission_allow_camera">Permitir cámara</string>
-    <string name="permission_camera_body">ToviCam usa la cámara para el visor y las fotos que decides hacer. Las imágenes se procesan en el dispositivo y las fotos se guardan en Pictures/PhyToy.</string>
+    <string name="permission_camera_body">Tovi Camera usa la cámara para el visor y las fotos que decides hacer. Las imágenes se procesan en el dispositivo y las fotos se guardan en Pictures/PhyToy.</string>
     <string name="permission_camera_title">Activa la cámara</string>
     <string name="permission_continue">Continuar</string>
     <string name="permission_not_now">Ahora no</string>
@@ -179,12 +179,12 @@
     <string name="photo_zoom_reset">Ajustar foto</string>
     <string name="photo_zoom_state">Zoom de %1$.1f aumentos</string>
     <string name="preparing_capture">Bloqueando enfoque y exposición…</string>
-    <string name="privacy_channel_body">Actualización: 6 de octubre de 2026\n\nEl acceso a la cámara se usa para el visor en primer plano y las fotos que decides hacer. Las imágenes se procesan en el dispositivo y los fotogramas temporales se liberan al cerrar la sesión. La aplicación no solicita ubicación ni micrófono.\n\nLas fotos se guardan en Pictures/PhyToy. Los metadatos JPEG incluyen fecha y hora, exposición y estilo, sin añadir ubicación. Puedes eliminar fotos en la aplicación o en la galería del sistema; desinstalar no las elimina. Al compartir, solo se entrega la foto elegida a la aplicación seleccionada.\n\nLas preferencias, el estado de permisos, el índice de fotos y los recibos protegidos se almacenan de forma privada en el dispositivo. Borrar el almacenamiento de la aplicación elimina estos datos locales. Las compras se restauran en la tienda original con la misma %2$s. Las compras de distintas tiendas no se transfieren automáticamente.\n\nLas compras y su restauración usan %1$s y requieren conexión a la red. La tienda procesa pagos según sus propias condiciones y política de privacidad; ToviCam no recibe datos de tarjetas. La versión de Galaxy Store también envía el identificador de compra a Samsung para verificarla. La aplicación no tiene cuenta independiente, publicidad, carga de fotos ni analítica del editor. Los SDK de pago pueden procesar diagnósticos de sus propios servicios. La aplicación no sube automáticamente los registros locales.\n\nPuedes revocar la cámara en Ajustes de Android → Aplicaciones → ToviCam → Permisos. Los mensajes de soporte solo se envían mediante tu aplicación de correo cuando decides contactar con nosotros.</string>
+    <string name="privacy_channel_body">Actualización: 6 de octubre de 2026\n\nEl acceso a la cámara se usa para el visor en primer plano y las fotos que decides hacer. Las imágenes se procesan en el dispositivo y los fotogramas temporales se liberan al cerrar la sesión. La aplicación no solicita ubicación ni micrófono.\n\nLas fotos se guardan en Pictures/PhyToy. Los metadatos JPEG incluyen fecha y hora, exposición y estilo, sin añadir ubicación. Puedes eliminar fotos en la aplicación o en la galería del sistema; desinstalar no las elimina. Al compartir, solo se entrega la foto elegida a la aplicación seleccionada.\n\nLas preferencias, el estado de permisos, el índice de fotos y los recibos protegidos se almacenan de forma privada en el dispositivo. Borrar el almacenamiento de la aplicación elimina estos datos locales. Las compras se restauran en la tienda original con la misma %2$s. Las compras de distintas tiendas no se transfieren automáticamente.\n\nLas compras y su restauración usan %1$s y requieren conexión a la red. La tienda procesa pagos según sus propias condiciones y política de privacidad; Tovi Camera no recibe datos de tarjetas. La versión de Galaxy Store también envía el identificador de compra a Samsung para verificarla. La aplicación no tiene cuenta independiente, publicidad, carga de fotos ni analítica del editor. Los SDK de pago pueden procesar diagnósticos de sus propios servicios. La aplicación no sube automáticamente los registros locales.\n\nPuedes revocar la cámara en Ajustes de Android → Aplicaciones → Tovi Camera → Permisos. Los mensajes de soporte solo se envían mediante tu aplicación de correo cuando decides contactar con nosotros.</string>
     <string name="processing_photo">Procesando con %1$s…</string>
     <string name="product_about_title">Guía de cámara y fotografía</string>
-    <string name="product_info_body">Seis estilos de cámara procesados en tu dispositivo. DH 2++ en color y monocromo son gratuitos. Las otras cuatro cámaras se venden como compras únicas independientes; puedes probar sus vistas previas en vivo antes de desbloquear la captura.\n\nToca el visor para enfocar, desliza verticalmente para ajustar la exposición y pellizca para hacer zoom. Las fotos se guardan en Pictures/PhyToy y puedes verlas tocando la miniatura. Los ajustes permiten elegir calidad, cuadrícula, respuesta de captura y revisión tras cada foto.\n\nLa vista previa y las fotos usan el mismo motor. La resolución, el procesamiento del sensor y el ruido aleatorio pueden diferir ligeramente. Con calor, la velocidad de vista previa se adapta para mantener la estabilidad.\n\nLos estilos son interpretaciones independientes, no reproducciones certificadas ni productos respaldados por fabricantes.\n\nMotor y aplicación: licencia MIT. No se incluyen fotos de ejemplo de sitios web de terceros.</string>
+    <string name="product_info_body">Toca el visor para enfocar, desliza verticalmente para ajustar la exposición y pellizca para hacer zoom. Las fotos se guardan en Pictures/PhyToy y puedes verlas tocando la miniatura. Los ajustes permiten elegir calidad, cuadrícula, respuesta de captura y revisión tras cada foto.\n\nLa vista previa y las fotos usan el mismo motor. La resolución, el procesamiento del sensor y el ruido aleatorio pueden diferir ligeramente. Con calor, la velocidad de vista previa se adapta para mantener la estabilidad.\n\nLos estilos son interpretaciones independientes, no reproducciones certificadas ni productos respaldados por fabricantes.\n\nMotor y aplicación: licencia MIT. No se incluyen fotos de ejemplo de sitios web de terceros.</string>
     <string name="product_info_close">Cerrar</string>
-    <string name="product_info_title">ToviCam · %1$s</string>
+    <string name="product_info_title">Tovi Camera · %1$s</string>
     <string name="product_licenses_title">Licencias de código abierto</string>
     <string name="product_privacy_title">Privacidad</string>
     <string name="product_wordmark">Tovi Camera</string>
@@ -242,7 +242,7 @@
     <string name="review_photo_description">Foto guardada con estilo %1$s, %2$d por %3$d píxeles</string>
     <string name="review_position">%1$d / %2$d</string>
     <string name="review_saved_details">%1$s · %2$d × %3$d · Guardada</string>
-    <string name="settings_about">Acerca de ToviCam</string>
+    <string name="settings_about">Acerca de Tovi Camera</string>
     <string name="settings_about_hint">Leer la guía de cámara y la información de la aplicación.</string>
     <string name="settings_about_short">Guía de cámara e información de la aplicación</string>
     <string name="settings_back">Atrás</string>

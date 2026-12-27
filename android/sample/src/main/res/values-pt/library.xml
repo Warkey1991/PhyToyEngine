@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="album_favorites">Favoritos</string>
+    <string name="all_cameras">Todas as câmeras</string>
+    <string name="no_favorites">Toque no coração de uma foto para vê-la aqui.</string>
+    <string name="no_matches">Nenhuma foto corresponde aos filtros.</string>
+    <string name="reset_filters">Limpar filtros</string>
+    <string name="photo_original">Original</string>
+    <string name="has_original">+ Original</string>
+    <string name="compare_original">Segure a foto para comparar · Ver original</string>
+    <string name="show_finished">Original · Ver edição</string>
+    <string name="reuse_camera">Usar esta câmera</string>
+    <string name="share_finished">Enviar edição</string>
+    <string name="delete_finished">Excluir a edição e manter o original</string>
+    <string name="delete_original">Excluir o original e manter a edição</string>
+    <string name="delete_single_original">Excluir original</string>
+    <string name="pin_camera">Fixar %1$s</string>
+    <string name="unpin_camera">Desafixar %1$s</string>
+    <string name="camera_pinned">%1$s fixada</string>
+    <string name="camera_unpinned">%1$s desafixada</string>
+    <string name="gallery_photos_tab">Fotos</string>
+    <string name="gallery_videos_tab">Vídeo 8mm</string>
+    <string name="gallery_videos_empty">Ainda não há clipes 8mm\nToque em 8mm para gravar ou Importar para converter um vídeo</string>
+    <string name="gallery_delete_video_confirm">Excluir este vídeo 8mm permanentemente do dispositivo?</string>
+    <string name="gallery_delete_selected_confirm">Excluir permanentemente %1$d itens selecionados do dispositivo?</string>
+    <string name="gallery_video_cell_description">Vídeo 8mm, %1$s</string>
+    <string name="gallery_share_video_title">Compartilhar vídeo 8mm</string>
+    <string name="gallery_open_movies_hint">Abra Movies/PhyToy na Galeria</string>
+    <string name="gallery_tab_selected">Selecionado</string>
+    <string name="gallery_tab_unselected">Não selecionado</string>
+    <string name="focus_mode_auto_hint">Foco automático (AF)</string>
+    <string name="focus_mode_distant_hint">1m–∞ · Foco fixo à distância</string>
+    <string name="focus_mode_macro_hint">Macro 4cm · Aproxime-se para focar</string>
+    <string name="sample_lightbox_hint">Segure para ver original · Deslize para trocar cena</string>
+    <string name="settings_retro_display">Barra LCD retrô</string>
+    <string name="settings_retro_display_hint">Mostrar bateria, fotos restantes e qualidade acima do visor</string>
+</resources>

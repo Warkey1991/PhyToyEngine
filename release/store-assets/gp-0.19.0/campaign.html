@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Tovi Camera • Summer '06</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#333;font-family:"Helvetica Neue",Helvetica,Arial,sans-serif}
+section{position:relative;width:1080px;height:1920px;overflow:hidden;isolation:isolate;background:var(--bg);color:var(--ink);--ink:#151514;--accent:#b23918;--paper:#fff7e2;--gold:#ffce35}
+.dark{--ink:var(--paper);--accent:var(--gold)}
+header{position:absolute;z-index:10;top:55px;left:65px;right:65px;display:flex;align-items:center;gap:20px}
+.brand{font-size:39px;font-weight:750;letter-spacing:-2px}
+.index{margin-left:auto;font:700 24px Menlo,monospace;letter-spacing:1px;display:flex;align-items:center;gap:22px}
+.index:before{content:"";display:block;width:90px;height:25px;background:repeating-linear-gradient(90deg,currentColor 0 3px,transparent 3px 7px,currentColor 7px 12px,transparent 12px 15px,currentColor 15px 17px,transparent 17px 22px)}
+.mark{display:flex;transform:skew(-18deg);gap:4px;height:32px;align-items:stretch}
+.mark i{background:#ef492f;width:15px}.mark i:nth-child(2){background:#ff852c}.mark i:last-child{background:#10877d}.dark .mark i:last-child{background:#ffce35}
+.title{position:absolute;left:64px;top:142px;z-index:6;line-height:.93;font-size:143px;letter-spacing:-9px;font-weight:800;white-space:nowrap}
+.title span{display:block;width:fit-content}
+.title em{display:block;width:fit-content;font-family:Georgia,'Times New Roman',serif;font-size:1.07em;font-weight:normal;line-height:1;letter-spacing:-.064em;color:var(--accent)}
+.ui{position:absolute;transform:rotate(var(--r));background:#050504;box-shadow:0 4px 0 2px #0007,0 22px 38px -14px #0e09077d,0 68px 110px -24px #13080055;border:3px solid #373737;border-radius:64px;overflow:hidden;padding:20px 12px 14px}
+.ui img{display:block;width:100%;border-radius:44px}
+img{display:block}
+.art,.print,.camera,.star,.roll,.lens{position:absolute;transform:rotate(var(--r))}
+.camera{filter:drop-shadow(0 12px 8px #0005) drop-shadow(0 44px 40px #1809005c)}
+.print{background:#fffae9;box-shadow:1px 5px 8px #0004,0 30px 60px -4px #17100554;padding:19px 19px 24px}
+.print img{width:100%}
+.stamp{background:none;padding:0;box-shadow:2px 5px 9px #0004,0 26px 56px #10060054}
+.star{width:100px;fill:currentColor;z-index:8}
+.grain{position:absolute;inset:0;pointer-events:none;mix-blend-mode:soft-light;opacity:.17;background-size:162px;z-index:0}
+.roll{background:#151515;padding:18px 47px;box-shadow:0 30px 60px #1d100856;display:grid;gap:14px}
+.roll:before,.roll:after{position:absolute;top:10px;bottom:10px;content:'';width:26px;left:10px;background:linear-gradient(#e7dabe 0 35px,transparent 35px 60px) 0 0/100% 60px repeat-y}
+.roll:after{right:10px;left:auto}
+.roll img{width:100%;aspect-ratio:1.33;object-fit:cover}
+.lens{border:3px solid currentColor;aspect-ratio:1;border-radius:50%;opacity:.14;color:var(--ink)}
+.record{position:absolute;font:700 35px Menlo,monospace;color:#fff5df;letter-spacing:2px}
+.record:before{content:'';display:inline-block;width:28px;height:28px;border-radius:50%;background:#ff523f;margin-right:20px}
+.tape{position:absolute;width:235px;height:59px;background:#ebd69bea;transform:rotate(var(--r));z-index:5;opacity:.8;clip-path:polygon(0 0,100% 0,99% 15%,100% 22%,98% 30%,100% 42%,98% 62%,100% 79%,99% 85%,100% 100%,0 100%,1% 89%,0 82%,2% 66%,0 55%,2% 39%,0 27%,1% 17%)}
+#feature{width:1024px;height:500px}
+#feature .title{font-size:154px;top:86px;left:80px;letter-spacing:-9px}
+#feature .title em{font-size:97px;letter-spacing:-6px;margin-left:5px}
+#feature .mark{margin:0 0 10px 16px;width:fit-content;height:22px;gap:3px}
+#feature .mark i{width:12px}
+#feature .print:not(.stamp){padding:9px 9px 16px}
+#feature .camera{filter:drop-shadow(2px 6px 4px #0007) drop-shadow(0 18px 18px #0006)}
+</style><body>
+<script>
+const strip='<div class="mark"><i></i><i></i><i></i></div>';
+const canvas=document.createElement('canvas');canvas.width=canvas.height=162;
+const ctx=canvas.getContext('2d'),pix=ctx.createImageData(162,162);
+let seed=317;
+for(let i=0;i<pix.data.length;i+=4){seed=(1664525*seed+1013904223)>>>0;pix.data[i]=pix.data[i+1]=pix.data[i+2]=seed>>>24;pix.data[i+3]=255}
+ctx.putImageData(pix,0,0);
+const grain='<div class="grain" style="background-image:url('+canvas.toDataURL()+')"></div>'
+const frame=(x,y,w,r=0,z=2)=>`left:${x}px;top:${y}px;width:${w}px;--r:${r}deg;z-index:${z}`;
+const paper=(n,x,y,w,r,z=2,c='')=>`<div class="print ${c}" style="${frame(x,y,w,r,z)}"><img src="art/${n}.png"></div>`;
+const instant=(n,x,y,w,r,z=2)=>paper(n,x,y,w,r,z,'stamp');
+const cam=(n,x,y,w,r,z=4)=>`<img class="camera" src="../../../android/sample/src/main/res/drawable-nodpi/camera_art_${n}.webp" style="${frame(x,y,w,r,z)}">`;
+const ui=(n,x,y,w,r=0,z=3)=>`<div class="ui" style="${frame(x,y,w,r,z)}"><img src="art/${n}.png"></div>`;
+const rings=(x,y,w)=>[0,32,64,96,128].map(i=>`<div class="lens" style="${frame(x+i,y+i,w-2*i,0,1)}"></div>`).join('');
+const star=(x,y,w,c,r=0)=>`<svg viewBox="0 0 100 100" class="star" style="color:${c};${frame(x,y,w,r,7)}"><path d="M50 0Q54 46 100 50Q54 54 50 100Q46 54 0 50Q46 46 50 0Z"/></svg>`;
+const tape=(x,y,r)=>`<div class="tape" style="${frame(x,y,235,r,6)}"></div>`;
+const film=(arr,x,y,w,r)=>`<div class="roll" style="${frame(x,y,w,r,1)}">${arr.map(n=>`<img src="art/${n}.png">`).join('')}</div>`;
+const title=(a,b,size=145)=>`<div class="title" style="font-size:${size}px"><span data-check>${a}</span><em data-check>${b}</em></div>`;
+function page(num,bg,ink,headline,body,extra=''){
+ document.body.insertAdjacentHTML('beforeend',`<section class="${ink}" style="--bg:${bg};${extra}">${grain}<header>${strip}<div class="brand">Tovi Camera</div><div class="index">0${num} / 08</div></header>${headline}${body}</section>`)
+}
+const yellow='linear-gradient(133deg,#ffda55 0%,#ffcb2a 58%,#ffad14 100%)'
+const black='radial-gradient(ellipse at 64% 60%,#524833,#24231f 55%,#161615)';
+const milk='linear-gradient(128deg,#fffaea,#f2e2c9)';
+page(1,yellow,'',title('Your pocket','digicam.',141),
+ rings(570,180,1080)+ui('hero',160,450,754,-2.5)+cam('dh_color',762,218,287,11,5)+star(687,330,69,'#181513',12)+star(736,300,30,'#181513'), '--accent:#161513');
+page(2,black,'dark',title('10 camera','styles.',150),
+ ui('city',46,479,740,1.5)+cam('plastic',699,349,359,13)+cam('dh_mono',718,827,340,-9)+cam('street',715,1250,345,8)+star(872,269,105,'#ffca34')+star(965,222,48,'#ffca34'));
+page(3,milk,'',title('Film frames','& light leaks.',140),
+ film(['photo-city','photo-hero','photo-video','photo-wide','photo-city','photo-video','photo-hero'],110,522,526,16)+film(['photo-wide','photo-video','photo-hero','photo-city','photo-wide','photo-video','photo-hero'],447,540,523,-19)+ui('darkroom',165,484,750,0), '--accent:#d54821');
+page(4,'radial-gradient(ellipse at 48% 72%,#ace5dc,#75c5b9 70%,#62b9ad)','',title('Fisheye','close-ups.',149),
+ rings(-180,396,1430)+ui('wide',162,487,751,-2)+star(895,204,101,'#fffae4',10)+star(825,290,42,'#fffae4'), '--accent:#133f37');
+page(5,'radial-gradient(ellipse at 50% 61%,#735336,#2b241f 50%,#161513 90%)','dark',title('8mm video','at 12 fps.',148),
+ film(['photo-video','photo-video','photo-video','photo-video','photo-video','photo-video'],660,283,682,16)+ui('video',79,471,748,0)+ '<div class="record" style="top:362px;left:743px">REC</div>', '--accent:#ffb25c');
+page(6,'#f3e4c4','',title('Retro date','stamps.',150),
+ paper('mono',-43,551,628,-9)+paper('street',536,486,549,7)+instant('film',78,1020,750,7,4)+tape(105,531,-14)+tape(687,474,13)+star(851,154,125,'#e45b2d',7),'--accent:#c64b21');
+page(7,'linear-gradient(140deg,#cedff9,#8bbbe6)','',title('Import photos','& videos.',135),
+ paper('photo-hero',-102,507,578,-13)+paper('photo-wide',676,696,530,12)+ui('import',159,471,750,1.5)+star(850,325,99,'#173f80',8),'--accent:#163e84');
+page(8,yellow,'',title('Instant','frames.',145),
+ instant('cat',656,203,355,11,5)+ui('review',75,485,728,-2)+instant('film',797,1102,444,12,5)+star(552,320,78,'#191812',7),'--accent:#171614');
+document.body.insertAdjacentHTML('beforeend',`<section id="feature" class="dark" style="--bg:radial-gradient(ellipse at 67% 52%,#59412a,#25231d 54%,#141512 95%)">${grain}
+<div class="title">${strip}<span data-check>Tovi</span><em data-check>Camera</em></div>
+${rings(415,-137,813)}${paper('photo-darkroom',478,78,222,-11)}${instant('instant',684,62,238,10,3)}${cam('dh_color',511,158,377,-3,4)}${star(408,176,44,'#ffc832',10)}${star(443,148,20,'#ffc832',10)}</section>`)
+</script></body></html>

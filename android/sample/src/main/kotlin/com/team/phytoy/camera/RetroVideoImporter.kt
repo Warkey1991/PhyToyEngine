@@ -43,6 +43,8 @@ import kotlin.math.sin
 internal class RetroVideoImporter(private val context: Context) {
     private val cancelled = AtomicBoolean(false)
 
+    fun prepare() { cancelled.set(false) }
+
     fun cancel() {
         cancelled.set(true)
     }
@@ -52,6 +54,7 @@ internal class RetroVideoImporter(private val context: Context) {
         val displayName: String,
         val durationSeconds: Int,
         val hasLoFiAudio: Boolean,
+        val hasAudio: Boolean,
     )
 
     fun convert(
@@ -67,7 +70,7 @@ internal class RetroVideoImporter(private val context: Context) {
         isoLabel: String = "ISO 200",
         onProgress: (Int) -> Unit,
     ): ImportedVideo {
-        cancelled.set(false)
+        if (cancelled.get()) throw CancellationException()
         cleanupStaleCacheFiles()
         val uniqueId = "${SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())}_${java.lang.Long.toHexString(System.nanoTime()).takeLast(4)}"
         val displayName = "PT_8MM_IMP_$uniqueId.mp4"
@@ -115,17 +118,19 @@ internal class RetroVideoImporter(private val context: Context) {
 
             onProgress(95)
             // Step 3: Fast packet-copy mux of video + Lo-Fi audio into final MP4
-            if (hasAudio && audioOnlyFile.exists() && audioOnlyFile.length() > 0L) {
+            val audioIncluded = hasAudio && audioOnlyFile.exists() && audioOnlyFile.length() > 0L
+            if (audioIncluded) {
                 muxTracks(videoOnlyFile, audioOnlyFile, finalFile)
             } else {
                 videoOnlyFile.copyTo(finalFile, overwrite = true)
             }
 
+            if (cancelled.get()) throw CancellationException()
             val uri = publishVideo(finalFile, displayName)
             val seconds = ((durationMs + 500L) / 1_000L).toInt().coerceAtLeast(1)
             onProgress(100)
             Log.i(LOG_TAG, "Converted imported video $displayName duration=${seconds}s lofiAudio=$hasAudio uri=$uri")
-            return ImportedVideo(uri, displayName, seconds, hasAudio && lofiAudioEnabled)
+            return ImportedVideo(uri, displayName, seconds, audioIncluded && lofiAudioEnabled, audioIncluded)
         } finally {
             videoOnlyFile.delete()
             audioOnlyFile.delete()

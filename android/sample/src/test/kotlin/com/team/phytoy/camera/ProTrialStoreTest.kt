@@ -20,9 +20,8 @@ class ProTrialStoreTest {
     @Test
     fun freshInstallReceivesFullTrialQuotas() {
         val store = ProTrialStore(MemoryStorage())
-        assertEquals(ProTrialStore.PRO_CAMERA_TRIAL_LIMIT, store.remainingCameraShots())
-        assertEquals(ProTrialStore.PRO_DARKROOM_TRIAL_LIMIT, store.remainingDarkroomShots())
-        assertEquals(ProTrialStore.PRO_VIDEO_IMPORT_TRIAL_LIMIT, store.remainingVideoImports())
+        assertEquals(ProTrialStore.PHOTO_LIMIT, store.remainingPhotos())
+        assertEquals(ProTrialStore.VIDEO_LIMIT, store.remainingVideos())
     }
 
     @Test
@@ -30,25 +29,20 @@ class ProTrialStoreTest {
         val storage = MemoryStorage()
         val store = ProTrialStore(storage)
 
-        assertEquals(2, store.consumeCameraShot())
-        assertEquals(1, store.consumeCameraShot())
-        assertEquals(0, store.consumeCameraShot())
-        assertEquals(0, store.consumeCameraShot())
+        assertEquals(2, store.consume(Trial.PHOTO))
+        assertEquals(1, store.consume(Trial.PHOTO))
+        assertEquals(0, store.consume(Trial.PHOTO))
+        assertEquals(0, store.consume(Trial.PHOTO))
 
-        assertEquals(2, store.consumeDarkroomShot())
-        assertEquals(1, store.consumeDarkroomShot())
-        assertEquals(0, store.consumeDarkroomShot())
-        assertEquals(0, store.consumeDarkroomShot())
 
-        assertEquals(1, store.consumeVideoImport())
-        assertEquals(0, store.consumeVideoImport())
-        assertEquals(0, store.consumeVideoImport())
+        assertEquals(1, store.consume(Trial.VIDEO))
+        assertEquals(0, store.consume(Trial.VIDEO))
+        assertEquals(0, store.consume(Trial.VIDEO))
 
         // Persisted counts survive re-instantiation
         val reopened = ProTrialStore(storage)
-        assertEquals(0, reopened.remainingCameraShots())
-        assertEquals(0, reopened.remainingDarkroomShots())
-        assertEquals(0, reopened.remainingVideoImports())
+        assertEquals(0, reopened.remainingPhotos())
+        assertEquals(0, reopened.remainingVideos())
     }
 
     @Test
@@ -85,10 +79,6 @@ class ProTrialStoreTest {
                 java.util.Locale.US,
             ).forEach { locale ->
                 java.util.Locale.setDefault(locale)
-                assertEquals(4, ToviStrings.proBenefitsBullets().size)
-                assertEquals(3, ToviStrings.sceneTags().size)
-                assertFalse(ToviStrings.bestValueBadge().isBlank())
-                assertFalse(ToviStrings.reviewTrialBanner("CCD 2003", 2).isBlank())
                 assertFalse(ToviStrings.galleryVideosTab().isBlank())
             }
         } finally {
@@ -104,7 +94,6 @@ class ProTrialStoreTest {
         val start = CountDownLatch(1)
         val done = CountDownLatch(threads)
         val cameraResults = Collections.synchronizedList(mutableListOf<Int>())
-        val darkroomResults = Collections.synchronizedList(mutableListOf<Int>())
         val videoResults = Collections.synchronizedList(mutableListOf<Int>())
 
         repeat(threads) {
@@ -113,9 +102,8 @@ class ProTrialStoreTest {
                 val store = ProTrialStore(storage)
                 ready.countDown()
                 start.await(5, TimeUnit.SECONDS)
-                cameraResults.add(store.consumeCameraShot())
-                darkroomResults.add(store.consumeDarkroomShot())
-                videoResults.add(store.consumeVideoImport())
+                cameraResults.add(store.consume(Trial.PHOTO))
+                videoResults.add(store.consume(Trial.VIDEO))
                 done.countDown()
             }.start()
         }
@@ -125,63 +113,79 @@ class ProTrialStoreTest {
         assertTrue(done.await(5, TimeUnit.SECONDS))
 
         assertEquals(listOf(2, 1) + List(threads - 2) { 0 }, cameraResults.sortedDescending())
-        assertEquals(listOf(2, 1) + List(threads - 2) { 0 }, darkroomResults.sortedDescending())
         assertEquals(listOf(1) + List(threads - 1) { 0 }, videoResults.sortedDescending())
 
         val reopened = ProTrialStore(storage)
-        assertEquals(0, reopened.remainingCameraShots())
-        assertEquals(0, reopened.remainingDarkroomShots())
-        assertEquals(0, reopened.remainingVideoImports())
+        assertEquals(0, reopened.remainingPhotos())
+        assertEquals(0, reopened.remainingVideos())
     }
 
     @Test
-    fun brandWordmarkAndHeadingRespectChannelAndNeverLeakToviInFullEdition() {
+    fun brandWordmarkRespectsChannel() {
         assertEquals("TOVI", RetroFinishingRenderer.resolveBrandWordmark("ToviCam"))
         assertEquals("POMI", RetroFinishingRenderer.resolveBrandWordmark("Pomi Camera"))
         assertEquals("POMI", RetroFinishingRenderer.resolveBrandWordmark("PomiCamera"))
         assertEquals("FILM", RetroFinishingRenderer.resolveBrandWordmark("   "))
 
-        val previous = java.util.Locale.getDefault()
-        try {
-            listOf(
-                java.util.Locale.SIMPLIFIED_CHINESE,
-                java.util.Locale.KOREA,
-                java.util.Locale.JAPAN,
-                java.util.Locale.US,
-            ).forEach { locale ->
-                java.util.Locale.setDefault(locale)
-                val fullHeading = ToviStrings.proBenefitsHeading(
-                    hasInAppPurchases = false,
-                    softwareName = "Pomi Camera",
-                )
-                val proToken = Regex("\\bPRO\\b", RegexOption.IGNORE_CASE)
-                assertTrue("Expected POMI in $fullHeading", fullHeading.contains("POMI"))
-                assertFalse("Unexpected TOVI in $fullHeading", fullHeading.contains("TOVI", ignoreCase = true))
-                assertFalse("Unexpected PRO in $fullHeading", proToken.containsMatchIn(fullHeading))
-                val fullBullets = ToviStrings.proBenefitsBullets(hasInAppPurchases = false)
-                assertEquals(4, fullBullets.size)
-                fullBullets.forEach { bullet ->
-                    assertFalse("Unexpected TOVI in $bullet", bullet.contains("TOVI", ignoreCase = true))
-                    assertFalse("Unexpected PRO in $bullet", proToken.containsMatchIn(bullet))
-                }
+        val expected = if (BuildConfig.HAS_IN_APP_PURCHASES) "TOVI" else "POMI"
+        assertEquals(expected, RetroFinishingRenderer.resolveBrandWordmark())
+    }
 
-                val freemiumHeading = ToviStrings.proBenefitsHeading(
-                    hasInAppPurchases = true,
-                    softwareName = "ToviCam",
-                )
-                assertTrue("Expected TOVI in $freemiumHeading", freemiumHeading.contains("TOVI"))
-                assertTrue("Expected PRO in $freemiumHeading", freemiumHeading.contains("PRO"))
+    @Test
+    fun savingsRequireFourPurchasableSinglesAndComparableStorePrices() {
+        val all = StyleProducts.ALL_CAMERAS_PRODUCT_ID
+        val first = StyleProducts.productIds.values.first()
+        val prices = StyleProducts.emptyProducts().mapValues { (id, product) ->
+            product.copy(eligible = true, currencyCode = "USD",
+                formattedPrice = if (id == all) "19.99" else "5.99",
+                priceAmountMicros = if (id == all) 19_990_000L else 5_990_000L)
+        }
+        val ready = BillingSnapshot(BillingConnection.READY, products = prices, verificationConfigured = true)
+        assertEquals(16, ready.bundleSavingsPercent())
+        assertEquals(null, ready.copy(ownedProductIds = setOf(first)).bundleSavingsPercent())
+        assertEquals(null, ready.copy(pendingProductIds = setOf(first)).bundleSavingsPercent())
+        assertEquals(null, ready.copy(products = prices - first).bundleSavingsPercent())
+        assertEquals(null, ready.copy(verificationConfigured = false).bundleSavingsPercent())
+        val item = prices.getValue(first)
+        for (invalid in listOf(item.copy(currencyCode = "EUR"), item.copy(priceAmountMicros = null),
+            item.copy(formattedPrice = null), item.copy(priceAmountMicros = 0), item.copy(eligible = false))) {
+            assertEquals(null, ready.copy(products = prices + (first to invalid)).bundleSavingsPercent())
+        }
+    }
 
-                if (!BuildConfig.HAS_IN_APP_PURCHASES) {
-                    val activeBrand = RetroFinishingRenderer.resolveBrandWordmark()
-                    val activeHeading = ToviStrings.proBenefitsHeading()
-                    assertFalse(activeBrand.contains("TOVI", ignoreCase = true))
-                    assertFalse(activeHeading.contains("TOVI", ignoreCase = true))
-                    assertFalse(proToken.containsMatchIn(activeHeading))
+    @Test
+    fun upgradePreservesLargerLegacyBalanceAndChargesOnlyOnePool() {
+        val storage = MemoryStorage()
+        storage.putInt("pro_camera_used", 3)
+        storage.putInt("pro_darkroom_used", 1)
+        storage.putInt("pro_video_import_used", 1)
+        val store = ProTrialStore(storage)
+        assertEquals(2, store.remainingPhotos())
+        assertEquals(-1, store.consume(Trial.NONE))
+        assertEquals(1, store.consume(Trial.PHOTO))
+        assertEquals(1, ProTrialStore(storage).remainingPhotos())
+        assertEquals(1, store.remainingVideos())
+    }
+
+    @Test
+    fun accessMatrixIncludesFreeCaptureAndIndependentVideoTrials() {
+        val flags = listOf(true, false)
+        for (pro in flags) for (owned in flags) for (fx in flags) for (video in flags)
+            for (convert in flags) for (photos in 0..3) for (videos in 0..2) {
+                val result = ExportAccess.resolve(pro, owned, fx, video, convert, photos, videos)
+                val free = pro || (owned && !fx && !convert)
+                val expected = if (free) Trial.NONE else if (video || convert) Trial.VIDEO else Trial.PHOTO
+                assertEquals(expected, result.trial)
+                assertEquals(!free && (if (video || convert) videos else photos) == 0, result.blocker != null)
+                if (result.blocker != null) {
+                    val reason = when {
+                        convert -> PurchaseSource.VIDEO
+                        owned -> PurchaseSource.DARKROOM
+                        video -> PurchaseSource.RECORDING
+                        else -> PurchaseSource.CAMERA
+                    }
+                    assertEquals(reason, result.blocker)
                 }
             }
-        } finally {
-            java.util.Locale.setDefault(previous)
-        }
     }
 }

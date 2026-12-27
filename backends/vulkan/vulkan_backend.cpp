@@ -477,51 +477,98 @@ struct VulkanBackend::Impl {
         if (device_count == 0U) throw std::runtime_error("no Vulkan physical device");
         std::vector<VkPhysicalDevice> devices(device_count);
         require_vk(vkEnumeratePhysicalDevices(instance, &device_count, devices.data()), "vkEnumeratePhysicalDevices");
+
+        int best_score = -1;
+        VkPhysicalDeviceProperties best_properties{};
+        std::vector<VkExtensionProperties> best_extensions;
         for (VkPhysicalDevice candidate : devices) {
+            VkPhysicalDeviceProperties candidate_properties{};
+            vkGetPhysicalDeviceProperties(candidate, &candidate_properties);
+            // Embedded SPIR-V shaders target Vulkan 1.1 (SPIR-V 1.3). Feeding them to a
+            // Vulkan 1.0 driver crashes vendor Mali/Adreno/PowerVR shader compilers.
+            if (VK_VERSION_MAJOR(candidate_properties.apiVersion) < 1U ||
+                (VK_VERSION_MAJOR(candidate_properties.apiVersion) == 1U &&
+                 VK_VERSION_MINOR(candidate_properties.apiVersion) < 1U)) {
+                __android_log_print(ANDROID_LOG_INFO, "PhyToyCamera2",
+                    "Skipping Vulkan 1.0 physical device %s (apiVersion=0x%x)",
+                    candidate_properties.deviceName, candidate_properties.apiVersion);
+                continue;
+            }
+            if (candidate_properties.limits.maxComputeSharedMemorySize < 12060U ||
+                candidate_properties.limits.maxComputeWorkGroupInvocations < 64U ||
+                candidate_properties.limits.maxPerStageDescriptorStorageBuffers < 4U ||
+                candidate_properties.limits.maxDescriptorSetStorageBuffers < 4U ||
+                candidate_properties.limits.maxPushConstantsSize < 24U ||
+                candidate_properties.limits.maxComputeWorkGroupCount[0] < 1024U ||
+                candidate_properties.limits.maxComputeWorkGroupCount[1] < 1024U) {
+                continue;
+            }
             uint32_t family_count = 0U;
             vkGetPhysicalDeviceQueueFamilyProperties(candidate, &family_count, nullptr);
+            if (family_count == 0U) continue;
             std::vector<VkQueueFamilyProperties> families(family_count);
             vkGetPhysicalDeviceQueueFamilyProperties(candidate, &family_count, families.data());
+            uint32_t selected_family = UINT32_MAX;
             for (uint32_t family = 0U; family < family_count; ++family) {
                 if ((families[family].queueFlags &
                      (VK_QUEUE_COMPUTE_BIT | VK_QUEUE_GRAPHICS_BIT)) ==
                     (VK_QUEUE_COMPUTE_BIT | VK_QUEUE_GRAPHICS_BIT)) {
-                    physical_device = candidate;
-                    queue_family = family;
-                    queue_flags = families[family].queueFlags;
-                    timestamp_valid_bits = families[family].timestampValidBits;
+                    selected_family = family;
                     break;
                 }
             }
-            if (physical_device != VK_NULL_HANDLE) break;
-        }
-        if (physical_device == VK_NULL_HANDLE) throw std::runtime_error("no Vulkan compute queue");
+            if (selected_family == UINT32_MAX) continue;
 
-        uint32_t extension_count = 0U;
-        require_vk(vkEnumerateDeviceExtensionProperties(
-                       physical_device, nullptr, &extension_count, nullptr),
-                   "vkEnumerateDeviceExtensionProperties(count)");
-        std::vector<VkExtensionProperties> extensions(extension_count);
-        require_vk(vkEnumerateDeviceExtensionProperties(
-                       physical_device, nullptr, &extension_count, extensions.data()),
-                   "vkEnumerateDeviceExtensionProperties");
+            uint32_t ext_count = 0U;
+            if (vkEnumerateDeviceExtensionProperties(candidate, nullptr, &ext_count, nullptr) != VK_SUCCESS) {
+                continue;
+            }
+            std::vector<VkExtensionProperties> candidate_extensions(ext_count);
+            if (ext_count > 0U &&
+                vkEnumerateDeviceExtensionProperties(candidate, nullptr, &ext_count, candidate_extensions.data()) != VK_SUCCESS) {
+                continue;
+            }
+            const auto has_ext = [&candidate_extensions](const char* name) {
+                return std::any_of(candidate_extensions.begin(), candidate_extensions.end(), [name](const auto& extension) {
+                    return std::strcmp(extension.extensionName, name) == 0;
+                });
+            };
+            int score = 0;
+            if (candidate_properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ||
+                candidate_properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) {
+                score += 100;
+            } else if (candidate_properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU) {
+                score += 40;
+            } else {
+                score += 10;
+            }
+            if (has_ext(VK_KHR_SWAPCHAIN_EXTENSION_NAME)) score += 50;
+            if (has_ext(VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME)) score += 50;
+            if (score > best_score) {
+                best_score = score;
+                physical_device = candidate;
+                queue_family = selected_family;
+                queue_flags = families[selected_family].queueFlags;
+                timestamp_valid_bits = families[selected_family].timestampValidBits;
+                best_properties = candidate_properties;
+                best_extensions = std::move(candidate_extensions);
+            }
+        }
+        if (physical_device == VK_NULL_HANDLE) {
+            throw std::runtime_error("no compatible Vulkan 1.1+ compute/graphics physical device");
+        }
+        const auto& extensions = best_extensions;
         const auto supports_extension = [&extensions](const char* name) {
             return std::any_of(extensions.begin(), extensions.end(), [name](const auto& extension) {
                 return std::strcmp(extension.extensionName, name) == 0;
             });
         };
-
-        VkPhysicalDeviceProperties physical_properties{};
-        vkGetPhysicalDeviceProperties(physical_device, &physical_properties);
-        if (physical_properties.limits.maxComputeSharedMemorySize < 12060U) {
-            throw std::runtime_error("Vulkan compute shared memory is below 12060 bytes");
-        }
-        if (physical_properties.limits.maxComputeWorkGroupInvocations < 64U) {
-            throw std::runtime_error("Vulkan compute workgroup invocations is below 64");
-        }
-        if (physical_properties.limits.maxPerStageDescriptorStorageBuffers < 1U) {
-            throw std::runtime_error("Vulkan device lacks per-stage storage buffer descriptors");
-        }
+        const VkPhysicalDeviceProperties& physical_properties = best_properties;
+        __android_log_print(ANDROID_LOG_INFO, "PhyToyCamera2",
+            "Selected Vulkan device %s api=0x%x type=%u maxStorageBufferRange=%u",
+            physical_properties.deviceName, physical_properties.apiVersion,
+            static_cast<unsigned>(physical_properties.deviceType),
+            physical_properties.limits.maxStorageBufferRange);
         max_storage_buffer_range = physical_properties.limits.maxStorageBufferRange;
         timestamp_period = physical_properties.limits.timestampPeriod;
         if (!physical_properties.limits.timestampComputeAndGraphics) timestamp_valid_bits = 0U;
@@ -614,7 +661,11 @@ struct VulkanBackend::Impl {
             // this process once at startup without touching the driver pointer.
             FILE* maps = std::fopen("/proc/self/maps", "r");
             if (maps != nullptr) {
-                const auto address = reinterpret_cast<uintptr_t>(probe.mapped);
+                // Strip ARM64 TBI/MTE pointer tag bits (top byte) before matching /proc/self/maps.
+                uintptr_t address = reinterpret_cast<uintptr_t>(probe.mapped);
+#if defined(__aarch64__)
+                address &= uintptr_t{0x00FFFFFFFFFFFFFFULL};
+#endif
                 char line[512], mode[5];
                 uintptr_t begin, end;
                 bool writable = false;
@@ -1086,18 +1137,25 @@ struct VulkanBackend::Impl {
         swapchain_format = selected_format.format;
         presentation_attachment_is_srgb = is_srgb_format(swapchain_format);
 
-        if (capabilities.currentExtent.width != UINT32_MAX) {
+        if (capabilities.currentExtent.width != UINT32_MAX &&
+            capabilities.currentExtent.width > 0U &&
+            capabilities.currentExtent.height > 0U) {
             swapchain_extent = capabilities.currentExtent;
         } else {
-            const uint32_t window_width = static_cast<uint32_t>(
-                std::max(ANativeWindow_getWidth(output_window), 1));
-            const uint32_t window_height = static_cast<uint32_t>(
-                std::max(ANativeWindow_getHeight(output_window), 1));
+            const int32_t raw_w = ANativeWindow_getWidth(output_window);
+            const int32_t raw_h = ANativeWindow_getHeight(output_window);
+            if (raw_w <= 0 || raw_h <= 0 ||
+                capabilities.maxImageExtent.width == 0U ||
+                capabilities.maxImageExtent.height == 0U) {
+                throw std::runtime_error("Android output surface has zero extent");
+            }
+            const uint32_t window_width = static_cast<uint32_t>(raw_w);
+            const uint32_t window_height = static_cast<uint32_t>(raw_h);
             swapchain_extent.width = std::clamp(
-                window_width, capabilities.minImageExtent.width,
+                window_width, std::max(capabilities.minImageExtent.width, 1U),
                 capabilities.maxImageExtent.width);
             swapchain_extent.height = std::clamp(
-                window_height, capabilities.minImageExtent.height,
+                window_height, std::max(capabilities.minImageExtent.height, 1U),
                 capabilities.maxImageExtent.height);
         }
         uint32_t image_count = capabilities.minImageCount + 1U;
@@ -1278,6 +1336,9 @@ struct VulkanBackend::Impl {
                 throw std::runtime_error("AHardwareBuffer format is not sampleable by Vulkan");
             }
             const bool external_format = format_properties.format == VK_FORMAT_UNDEFINED;
+            if (external_format && format_properties.externalFormat == 0U) {
+                throw std::runtime_error("AHardwareBuffer exposed neither VkFormat nor externalFormat");
+            }
             const bool needs_conversion = external_format || is_ycbcr_format(format_properties.format);
             VkExternalFormatANDROID external{};
             external.sType = VK_STRUCTURE_TYPE_EXTERNAL_FORMAT_ANDROID;
@@ -1534,29 +1595,37 @@ struct VulkanBackend::Impl {
         });
     }
 
-    VkSemaphore import_acquire_fence(int acquire_fence_fd) const {
+    static void wait_sync_fence_cpu(int acquire_fence_fd) noexcept {
+        pollfd wait_fd{};
+        wait_fd.fd = acquire_fence_fd;
+        wait_fd.events = POLLIN;
+        int wait_result = 0;
+        do {
+            wait_result = ::poll(&wait_fd, 1U, 2000);
+        } while (wait_result < 0 && errno == EINTR);
+    }
+
+    VkSemaphore import_acquire_fence(int acquire_fence_fd) {
         if (acquire_fence_fd < 0) return VK_NULL_HANDLE;
         if (!external_semaphore_fd_supported) {
             // Devices without VK_KHR_external_semaphore_fd still synchronize safely
             // by waiting for the Camera2 sync fence on the worker thread before submit.
-            pollfd wait_fd{};
-            wait_fd.fd = acquire_fence_fd;
-            wait_fd.events = POLLIN;
-            int wait_result = 0;
-            do {
-                wait_result = ::poll(&wait_fd, 1U, 2000);
-            } while (wait_result < 0 && errno == EINTR);
+            wait_sync_fence_cpu(acquire_fence_fd);
             return VK_NULL_HANDLE;
         }
         const int duplicated_fd = dup(acquire_fence_fd);
-        if (duplicated_fd < 0) throw std::runtime_error("failed to duplicate AHardwareBuffer acquire fence");
+        if (duplicated_fd < 0) {
+            wait_sync_fence_cpu(acquire_fence_fd);
+            return VK_NULL_HANDLE;
+        }
         VkSemaphore semaphore = VK_NULL_HANDLE;
         VkSemaphoreCreateInfo semaphore_info{};
         semaphore_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
         VkResult result = vkCreateSemaphore(device, &semaphore_info, nullptr, &semaphore);
         if (result != VK_SUCCESS) {
             close(duplicated_fd);
-            require_vk(result, "vkCreateSemaphore(AHardwareBuffer acquire fence)");
+            wait_sync_fence_cpu(acquire_fence_fd);
+            return VK_NULL_HANDLE;
         }
         VkImportSemaphoreFdInfoKHR import_info{};
         import_info.sType = VK_STRUCTURE_TYPE_IMPORT_SEMAPHORE_FD_INFO_KHR;
@@ -1568,7 +1637,14 @@ struct VulkanBackend::Impl {
         if (result != VK_SUCCESS) {
             close(duplicated_fd);
             vkDestroySemaphore(device, semaphore, nullptr);
-            require_vk(result, "vkImportSemaphoreFdKHR(AHardwareBuffer acquire fence)");
+            // Some Mali/PowerVR/emulator drivers advertise external_semaphore_fd yet reject SYNC_FD.
+            // Permanently fall back to CPU poll() wait on this session rather than failing every frame.
+            external_semaphore_fd_supported = false;
+            __android_log_print(ANDROID_LOG_WARN, "PhyToyCamera2",
+                "vkImportSemaphoreFdKHR failed (%d); falling back to CPU sync-fence wait",
+                static_cast<int>(result));
+            wait_sync_fence_cpu(acquire_fence_fd);
+            return VK_NULL_HANDLE;
         }
         return semaphore;
     }
@@ -1802,21 +1878,29 @@ struct VulkanBackend::Impl {
             : scene_buffer;
         uint32_t presentation_image_index = 0U;
         VkSemaphore presentation_finished = VK_NULL_HANDLE;
-        if (has_presentation) {
+        bool present_this_frame = has_presentation;
+        if (present_this_frame) {
+            constexpr uint64_t acquire_timeout_ns = 1'000'000'000ULL;
             VkResult acquire_result = vkAcquireNextImageKHR(
-                device, swapchain, UINT64_MAX, presentation_image_available,
+                device, swapchain, acquire_timeout_ns, presentation_image_available,
                 VK_NULL_HANDLE, &presentation_image_index);
             if (acquire_result == VK_ERROR_OUT_OF_DATE_KHR) {
                 create_swapchain(true);
                 acquire_result = vkAcquireNextImageKHR(
-                    device, swapchain, UINT64_MAX, presentation_image_available,
+                    device, swapchain, acquire_timeout_ns, presentation_image_available,
                     VK_NULL_HANDLE, &presentation_image_index);
             }
-            if (acquire_result != VK_SUCCESS && acquire_result != VK_SUBOPTIMAL_KHR) {
+            if (acquire_result == VK_TIMEOUT || acquire_result == VK_NOT_READY) {
+                if (!host_readback) return;
+                // Still capture readback can complete even if the display consumer stalled during transition.
+                present_this_frame = false;
+            } else if (acquire_result != VK_SUCCESS && acquire_result != VK_SUBOPTIMAL_KHR) {
                 require_vk(acquire_result, "vkAcquireNextImageKHR");
             }
-            presentation_finished = presentation_render_finished.at(presentation_image_index);
-            update_presentation_descriptor(final_output_buffer);
+            if (present_this_frame) {
+                presentation_finished = presentation_render_finished.at(presentation_image_index);
+                update_presentation_descriptor(final_output_buffer);
+            }
         }
         const auto record_start = stamp();
         require_vk(vkResetCommandBuffer(command_buffer, 0U), "vkResetCommandBuffer");
@@ -1935,7 +2019,7 @@ struct VulkanBackend::Impl {
                                  static_cast<uint32_t>(download_barriers.size()), download_barriers.data(),
                                  0U, nullptr);
         }
-        if (has_presentation) {
+        if (present_this_frame) {
             record_presentation(
                 presentation_image_index, final_output_buffer, width, height);
         }
@@ -1953,7 +2037,7 @@ struct VulkanBackend::Impl {
             wait_stages[wait_count] = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
             ++wait_count;
         }
-        if (has_presentation) {
+        if (present_this_frame) {
             wait_semaphores[wait_count] = presentation_image_available;
             wait_stages[wait_count] = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
             ++wait_count;
@@ -1963,17 +2047,18 @@ struct VulkanBackend::Impl {
         submit.pWaitDstStageMask = wait_count == 0U ? nullptr : wait_stages.data();
         submit.commandBufferCount = 1U;
         submit.pCommandBuffers = &command_buffer;
-        submit.signalSemaphoreCount = has_presentation ? 1U : 0U;
-        submit.pSignalSemaphores = has_presentation
+        submit.signalSemaphoreCount = present_this_frame ? 1U : 0U;
+        submit.pSignalSemaphores = present_this_frame
             ? &presentation_finished
             : nullptr;
         const auto submit_start = stamp();
         require_vk(vkQueueSubmit(queue, 1U, &submit, render_fence), "vkQueueSubmit");
         ++queue_submissions;
         const auto fence_start = stamp();
-        require_vk(vkWaitForFences(device, 1U, &render_fence, VK_TRUE, UINT64_MAX), "vkWaitForFences");
+        const uint64_t fence_timeout_ns = host_readback ? 8'000'000'000ULL : 4'000'000'000ULL;
+        require_vk(vkWaitForFences(device, 1U, &render_fence, VK_TRUE, fence_timeout_ns), "vkWaitForFences");
         const auto present_start = stamp();
-        if (has_presentation) {
+        if (present_this_frame) {
             VkPresentInfoKHR present{};
             present.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
             present.waitSemaphoreCount = 1U;
@@ -2297,6 +2382,20 @@ bool VulkanBackend::ahardware_buffer_input_available() const noexcept {
     return available() && impl_->ahb_import_supported;
 #else
     return false;
+#endif
+}
+
+uint64_t VulkanBackend::max_frame_pixels() const noexcept {
+#if defined(__ANDROID__) && defined(PHYTOY_HAS_EMBEDDED_SPIRV)
+    if (!available()) return 0U;
+    uint64_t limit = static_cast<uint64_t>(impl_->max_storage_buffer_range) / (3U * sizeof(float));
+    if (sizeof(void*) == 4U) {
+        // Keep persistent host-mapped storage buffers safely inside 32-bit virtual address space.
+        limit = std::min<uint64_t>(limit, 3'200'000ULL);
+    }
+    return std::min<uint64_t>(limit, PTE_MAX_IMAGE_PIXELS);
+#else
+    return 0U;
 #endif
 }
 

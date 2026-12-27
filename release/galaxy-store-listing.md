@@ -1,3 +1,5 @@
+> Archived 0.17.0 candidate. For current store copy use [Galaxy Store 2026](GALAXY_STORE_LISTING_2026.md).
+
 # Galaxy Store listing draft
 
 Candidate: **0.17.0 / 18**. Brand: **ToviCam**. This is editable store copy for the overseas Galaxy Store release, not a submitted listing or payment acceptance record. Naming follows [APP_NAMING.md](APP_NAMING.md) and the existing [Google Play draft](google-play-listing.md).

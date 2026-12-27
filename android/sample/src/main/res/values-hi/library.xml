@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="album_favorites">पसंदीदा</string>
+    <string name="all_cameras">सभी कैमरे</string>
+    <string name="no_favorites">फ़ोटो को यहाँ देखने के लिए उस पर दिल का निशान दबाएँ।</string>
+    <string name="no_matches">इन फ़िल्टर से कोई फ़ोटो नहीं मिली।</string>
+    <string name="reset_filters">फ़िल्टर हटाएँ</string>
+    <string name="photo_original">मूल फ़ोटो</string>
+    <string name="has_original">मूल सहित</string>
+    <string name="compare_original">तुलना के लिए फ़ोटो दबाकर रखें · मूल देखें</string>
+    <string name="show_finished">मूल फ़ोटो · नतीजा देखें</string>
+    <string name="reuse_camera">इस कैमरे से खींचें</string>
+    <string name="share_finished">नतीजा भेजें</string>
+    <string name="delete_finished">नतीजा हटाएँ और मूल फ़ोटो रखें</string>
+    <string name="delete_original">मूल फ़ोटो हटाएँ और नतीजा रखें</string>
+    <string name="delete_single_original">मूल फ़ोटो हटाएँ</string>
+    <string name="pin_camera">%1$s को पिन करें</string>
+    <string name="unpin_camera">%1$s को अनपिन करें</string>
+    <string name="camera_pinned">%1$s पिन किया गया</string>
+    <string name="camera_unpinned">%1$s अनपिन किया गया</string>
+    <string name="gallery_photos_tab">फ़ोटो</string>
+    <string name="gallery_videos_tab">8mm वीडियो</string>
+    <string name="gallery_videos_empty">अभी कोई 8mm क्लिप नहीं है\nलाइव रिकॉर्ड करने के लिए 8mm या वीडियो बदलने के लिए आयात पर टैप करें</string>
+    <string name="gallery_delete_video_confirm">क्या इस 8mm वीडियो को डिवाइस से स्थायी रूप से हटाएँ?</string>
+    <string name="gallery_delete_selected_confirm">क्या चुने गए %1$d आइटम डिवाइस से स्थायी रूप से हटाएँ?</string>
+    <string name="gallery_video_cell_description">8mm वीडियो, %1$s</string>
+    <string name="gallery_share_video_title">8mm वीडियो शेयर करें</string>
+    <string name="gallery_open_movies_hint">गैलरी में Movies/PhyToy खोलें</string>
+    <string name="gallery_tab_selected">चयनित</string>
+    <string name="gallery_tab_unselected">चयनित नहीं</string>
+    <string name="focus_mode_auto_hint">ऑटो फ़ोकस (AF)</string>
+    <string name="focus_mode_distant_hint">1m–∞ · फिक्स्ड दूर फ़ोकस</string>
+    <string name="focus_mode_macro_hint">4cm मैक्रो · फ़ोकस के लिए पास जाएँ</string>
+    <string name="sample_lightbox_hint">मूल देखने के लिए दबाए रखें · दृश्य बदलने के लिए स्वाइप करें</string>
+    <string name="settings_retro_display">रेट्रो LCD स्टेटस बार</string>
+    <string name="settings_retro_display_hint">व्यूफ़ाइंडर के ऊपर बैटरी, शेष शॉट और गुणवत्ता दिखाएँ</string>
+</resources>

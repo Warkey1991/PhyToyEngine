@@ -156,6 +156,22 @@ public:
                     throw std::runtime_error(
                         "selected Vulkan device cannot import Camera2 AHardwareBuffer input");
                 }
+                const uint64_t max_vk_pixels = pte_engine_max_vulkan_frame_pixels(engine_);
+                const uint64_t preview_pixels = grid_width_
+                    ? static_cast<uint64_t>(grid_width_) * grid_height_
+                    : static_cast<uint64_t>(width_) * height_;
+                const uint64_t still_pixels = grid_width_
+                    ? static_cast<uint64_t>(grid_width_) * grid_height_
+                    : static_cast<uint64_t>(still_width_) * still_height_;
+                if (max_vk_pixels > 0U && preview_pixels <= max_vk_pixels &&
+                    still_pixels > max_vk_pixels) {
+                    throw std::invalid_argument(
+                        "Vulkan still capture dimensions exceed device maxStorageBufferRange");
+                }
+                if (max_vk_pixels > 0U && preview_pixels > max_vk_pixels) {
+                    throw std::runtime_error(
+                        "Vulkan preview dimensions exceed device maxStorageBufferRange");
+                }
                 require_media(
                     AImageReader_newWithUsage(
                         width, height, AIMAGE_FORMAT_PRIVATE,
@@ -171,6 +187,10 @@ public:
                     AImageReader_getWindow(still_reader_, &still_window_),
                     "AImageReader_getWindow(still)");
                 vulkan_ready = true;
+            } catch (const std::invalid_argument&) {
+                // Propagate still-size over-limit directly so the caller can step down
+                // to a smaller PRIVATE still resolution while staying on hardware Vulkan.
+                throw;
             } catch (const std::exception& vulkan_error) {
                 log_info(std::string("Vulkan AHB path unavailable (") + vulkan_error.what() +
                          "); falling back to CPU YUV_420_888 pipeline");
@@ -341,8 +361,8 @@ public:
 
     std::vector<uint32_t> await_capture(
         uint64_t request_id, int32_t timeout_millis) {
-        if (timeout_millis < 250 || timeout_millis > 10'000) {
-            throw std::invalid_argument("capture timeout must be in 250..10000 ms");
+        if (timeout_millis < 250 || timeout_millis > 15'000) {
+            throw std::invalid_argument("capture timeout must be in 250..15000 ms");
         }
         std::unique_lock lock(capture_mutex_);
         if (capture_active_id_ != request_id) {
@@ -501,9 +521,13 @@ private:
         const bool still_capture = reader == still_reader_;
         AImage* image = nullptr;
         int acquire_fence_fd = -1;
-        const media_status_t acquired = use_cpu_fallback_
+        media_status_t acquired = use_cpu_fallback_
             ? AImageReader_acquireLatestImage(reader, &image)
             : AImageReader_acquireLatestImageAsync(reader, &image, &acquire_fence_fd);
+        if (!use_cpu_fallback_ && acquired == AMEDIA_ERROR_UNSUPPORTED) {
+            acquire_fence_fd = -1;
+            acquired = AImageReader_acquireLatestImage(reader, &image);
+        }
         if (acquired == AMEDIA_IMGREADER_NO_BUFFER_AVAILABLE) return;
         if (acquired != AMEDIA_OK || image == nullptr) {
             ++error_frames_;
@@ -533,6 +557,16 @@ private:
                     ++throttled_frames_;
                     return;
                 }
+                {
+                    std::lock_guard capture_lock(capture_mutex_);
+                    if (capture_pending_ && capture_requires_still_) {
+                        // Do not enqueue fresh preview frames while awaiting a still capture;
+                        // otherwise a slow CPU fallback device can stall the worker for seconds
+                        // behind a preview render and time out the still shot.
+                        ++throttled_frames_;
+                        return;
+                    }
+                }
             }
             if (pending_image_) {
                 if (!still_capture && pending_image_.is_still_capture()) {
@@ -560,6 +594,14 @@ private:
                 });
                 if (worker_stopping_) return;
                 if (!pending_image_.is_still_capture()) {
+                    {
+                        std::lock_guard capture_lock(capture_mutex_);
+                        if (capture_pending_ && capture_requires_still_) {
+                            ++throttled_frames_;
+                            pending_image_.reset();
+                            continue;
+                        }
+                    }
                     const uint32_t fps = target_processing_fps_.load();
                     if (fps == 0U) {
                         ++throttled_frames_;
@@ -594,7 +636,12 @@ private:
                           std::vector<uint32_t> original_pixels = {}) {
         {
             std::lock_guard lock(capture_mutex_);
-            if (!capture_pending_ || capture_active_id_ != request_id) return;
+            if (!capture_pending_) return;
+            const size_t preview_pixels = grid_width_
+                ? static_cast<size_t>(grid_width_) * grid_height_
+                : static_cast<size_t>(width_) * height_;
+            const bool accept_for_rescue = !capture_requires_still_ && pixels.size() == preview_pixels;
+            if (capture_active_id_ != request_id && !accept_for_rescue) return;
             if (capture_requires_still_) {
                 hold_until_ = std::chrono::steady_clock::now() + std::chrono::milliseconds(185);
             }
@@ -789,9 +836,21 @@ private:
         ANativeWindow_setBuffersGeometry(output_window_, win_w, win_h, WINDOW_FORMAT_RGBA_8888);
         ANativeWindow_Buffer buffer{};
         if (ANativeWindow_lock(output_window_, &buffer, nullptr) != 0 || buffer.bits == nullptr) return;
+        if (buffer.width <= 0 || buffer.height <= 0 || buffer.stride < buffer.width) {
+            ANativeWindow_unlockAndPost(output_window_);
+            return;
+        }
+        const bool is_rgba32 = buffer.format == WINDOW_FORMAT_RGBA_8888 ||
+            buffer.format == WINDOW_FORMAT_RGBX_8888;
+        const bool is_rgb565 = buffer.format == WINDOW_FORMAT_RGB_565;
+        if (!is_rgba32 && !is_rgb565) {
+            ANativeWindow_unlockAndPost(output_window_);
+            return;
+        }
         const uint32_t out_w = static_cast<uint32_t>(buffer.width);
         const uint32_t out_h = static_cast<uint32_t>(buffer.height);
-        auto* dst = static_cast<uint32_t*>(buffer.bits);
+        auto* dst32 = is_rgba32 ? static_cast<uint32_t*>(buffer.bits) : nullptr;
+        auto* dst16 = is_rgb565 ? static_cast<uint16_t*>(buffer.bits) : nullptr;
         const bool quarter_turn = output_rotation_degrees_ == 90U || output_rotation_degrees_ == 270U;
         const float rot_w = static_cast<float>(quarter_turn ? source_height : source_width);
         const float rot_h = static_cast<float>(quarter_turn ? source_width : source_height);
@@ -799,7 +858,8 @@ private:
         const float output_aspect = static_cast<float>(out_w) / static_cast<float>(out_h);
         for (uint32_t y = 0U; y < out_h; ++y) {
             const float out_v = (static_cast<float>(y) + 0.5F) / static_cast<float>(out_h);
-            uint32_t* row = dst + static_cast<size_t>(y) * static_cast<size_t>(buffer.stride);
+            uint32_t* row32 = dst32 != nullptr ? dst32 + static_cast<size_t>(y) * static_cast<size_t>(buffer.stride) : nullptr;
+            uint16_t* row16 = dst16 != nullptr ? dst16 + static_cast<size_t>(y) * static_cast<size_t>(buffer.stride) : nullptr;
             for (uint32_t x = 0U; x < out_w; ++x) {
                 const float out_u = (static_cast<float>(x) + 0.5F) / static_cast<float>(out_w);
                 float ru = out_u;
@@ -831,7 +891,11 @@ private:
                 const uint32_t r = static_cast<uint32_t>(std::clamp(rendered[offset], 0.0F, 1.0F) * 255.0F + 0.5F);
                 const uint32_t g = static_cast<uint32_t>(std::clamp(rendered[offset + 1U], 0.0F, 1.0F) * 255.0F + 0.5F);
                 const uint32_t b = static_cast<uint32_t>(std::clamp(rendered[offset + 2U], 0.0F, 1.0F) * 255.0F + 0.5F);
-                row[x] = 0xFF000000U | (b << 16U) | (g << 8U) | r;
+                if (row32 != nullptr) {
+                    row32[x] = 0xFF000000U | (b << 16U) | (g << 8U) | r;
+                } else {
+                    row16[x] = static_cast<uint16_t>(((r & 0xF8U) << 8U) | ((g & 0xFCU) << 3U) | (b >> 3U));
+                }
             }
         }
         if (ANativeWindow_unlockAndPost(output_window_) != 0) return;
@@ -858,6 +922,28 @@ private:
         require_media(AImage_getPlanePixelStride(image, 0, &y_pixel_stride), "AImage_getPlanePixelStride(Y)");
         require_media(AImage_getPlanePixelStride(image, 1, &u_pixel_stride), "AImage_getPlanePixelStride(U)");
         require_media(AImage_getPlanePixelStride(image, 2, &v_pixel_stride), "AImage_getPlanePixelStride(V)");
+        if (y_data == nullptr || u_data == nullptr || v_data == nullptr ||
+            y_len <= 0 || u_len <= 0 || v_len <= 0 ||
+            y_row_stride <= 0 || u_row_stride <= 0 || v_row_stride <= 0 ||
+            y_pixel_stride <= 0 || u_pixel_stride <= 0 || v_pixel_stride <= 0) {
+            throw std::runtime_error("Camera2 YUV_420_888 plane metadata is invalid");
+        }
+        const uint64_t y_required =
+            static_cast<uint64_t>(source_height - 1U) * static_cast<uint64_t>(y_row_stride) +
+            static_cast<uint64_t>(source_width - 1U) * static_cast<uint64_t>(y_pixel_stride) + 1ULL;
+        const uint64_t uv_max_y = static_cast<uint64_t>((source_height - 1U) / 2U);
+        const uint64_t uv_max_x = static_cast<uint64_t>((source_width - 1U) / 2U);
+        const uint64_t u_required =
+            uv_max_y * static_cast<uint64_t>(u_row_stride) +
+            uv_max_x * static_cast<uint64_t>(u_pixel_stride) + 1ULL;
+        const uint64_t v_required =
+            uv_max_y * static_cast<uint64_t>(v_row_stride) +
+            uv_max_x * static_cast<uint64_t>(v_pixel_stride) + 1ULL;
+        if (static_cast<uint64_t>(y_len) < y_required ||
+            static_cast<uint64_t>(u_len) < u_required ||
+            static_cast<uint64_t>(v_len) < v_required) {
+            throw std::runtime_error("Camera2 YUV_420_888 plane buffer smaller than image bounds");
+        }
 
         const size_t pixels = static_cast<size_t>(frame_width) * frame_height;
         std::vector<float> srgb_input(pixels * 3U);

@@ -15,22 +15,32 @@ import java.util.Locale
 
 /** Private index of PhyToy captures. Nothing here deletes a MediaStore photo. */
 internal class PhotoLibrary(context: Context) {
-    data class Entry(val photo: PhotoStore.SavedPhoto, val capturedAtMillis: Long)
+    data class Entry(
+        val photo: PhotoStore.SavedPhoto,
+        val capturedAtMillis: Long,
+        val originalId: String? = null,
+        val legacy: Boolean = true,
+    )
 
     private val appContext = context.applicationContext
     private val resolver = appContext.contentResolver
     private val preferences = appContext.getSharedPreferences("phytoy_photo_library", Context.MODE_PRIVATE)
 
     /** An indexing failure never turns a successfully saved photo into a failed save. */
-    fun record(photo: PhotoStore.SavedPhoto, capturedAtMillis: Long = 0L): Boolean = try {
+    fun record(photo: PhotoStore.SavedPhoto, capturedAtMillis: Long = 0L): Boolean =
+        record(photo, capturedAtMillis, legacy = false)
+
+    private fun record(photo: PhotoStore.SavedPhoto, capturedAtMillis: Long, legacy: Boolean): Boolean = try {
         synchronized(LOCK) {
             val entries = readEntries().associateBy { it.photo.uri.toString() }.toMutableMap()
+            val time = capturedAtMillis.takeIf { it > 0 } ?: timestampFromName(photo.displayName)
+                ?: System.currentTimeMillis()
+            val original = photo.original
             entries[photo.uri.toString()] = Entry(
-                photo,
-                capturedAtMillis.takeIf { it > 0 } ?: timestampFromName(photo.displayName)
-                    ?: System.currentTimeMillis(),
+                photo.copy(original = null), time, original?.uri?.toString(), legacy,
             )
-            writeEntries(entries.values.toList(), missingUris() - photo.uri.toString())
+            if (original != null) entries[original.uri.toString()] = Entry(original, time, legacy = false)
+            writeEntries(entries.values.toList(), missingUris() - listOfNotNull(photo.uri.toString(), original?.uri?.toString()))
         }
     } catch (_: Exception) {
         false
@@ -47,7 +57,7 @@ internal class PhotoLibrary(context: Context) {
                 return true
             }
         }
-        return record(photo).also { migrated ->
+        return record(photo, 0L, legacy = true).also { migrated ->
             if (migrated) preferences.edit().putBoolean("last_photo_migrated", true).apply()
         }
     }
@@ -57,9 +67,19 @@ internal class PhotoLibrary(context: Context) {
     /** Remove the private index only after MediaStore deletion succeeds. */
     fun remove(uri: Uri): Boolean = synchronized(LOCK) {
         try {
-            writeEntries(readEntries().filterNot { it.photo.uri == uri }, missingUris() + uri.toString())
+            val retained = withoutUris(readEntries(), setOf(uri.toString()))
+            writeEntries(retained, missingUris() + uri.toString())
         } catch (_: Exception) { false }
     }
+
+    private fun withoutUris(entries: List<Entry>, removed: Set<String>): List<Entry> =
+        entries.mapNotNull {
+            when {
+                it.photo.uri.toString() in removed -> null
+                it.originalId in removed -> it.copy(originalId = null)
+                else -> it
+            }
+        }
 
     /** Call off the UI thread. Discovery is restricted to Pictures/PhyToy and PT_ files. */
     fun entries(): List<Entry> {
@@ -80,7 +100,22 @@ internal class PhotoLibrary(context: Context) {
             val result = indexed.values.sortedWith(compareByDescending<Entry> { it.capturedAtMillis }
                 .thenByDescending { it.photo.displayName })
             if (discoveredNewPhoto || confirmedMissing != previousMissing) writeEntries(result, confirmedMissing)
-            result
+            group(result)
+        }
+    }
+
+    private fun group(entries: List<Entry>): List<Entry> {
+        val links = PhotoPairs.resolve(entries.map {
+            PhotoPairs.File(it.photo.uri.toString(), it.photo.displayName, it.originalId, it.legacy)
+        })
+        if (links.isEmpty()) return entries
+        val byId = entries.associateBy { it.photo.uri.toString() }
+        val originals = links.values.toSet()
+        return entries.mapNotNull { entry ->
+            val key = entry.photo.uri.toString()
+            if (key in originals) return@mapNotNull null
+            val original = links[key]?.let { byId[it]?.photo } ?: return@mapNotNull entry
+            entry.copy(photo = entry.photo.copy(original = original))
         }
     }
 
@@ -101,7 +136,7 @@ internal class PhotoLibrary(context: Context) {
         if (missing.isEmpty()) return 0
         return synchronized(LOCK) {
             val current = readEntries()
-            val retained = current.filterNot { it.photo.uri.toString() in missing }
+            val retained = withoutUris(current, missing)
             if (writeEntries(retained, missingUris() + missing)) current.size - retained.size else 0
         }
     }
@@ -173,8 +208,10 @@ internal class PhotoLibrary(context: Context) {
                 check(uri.scheme == "content" && uri.authority == MediaStore.AUTHORITY)
                 Entry(
                     PhotoStore.SavedPhoto(uri, item.optString("name"), item.optInt("width"), item.optInt("height"),
-                        item.optString("styleName", "PHYTOY"), item.optString("styleCode", "PT")),
+                        item.optString("styleName", "PHYTOY"), item.optString("styleCode", "PT"), item.optBoolean("trial")),
                     item.optLong("capturedAtMillis"),
+                    item.optString("originalId").takeIf { it.isNotBlank() },
+                    item.optBoolean("legacy", true),
                 )
             }.getOrNull()
         }.distinctBy { it.photo.uri.toString() }
@@ -193,6 +230,9 @@ internal class PhotoLibrary(context: Context) {
                 put("styleName", entry.photo.styleName)
                 put("styleCode", entry.photo.styleCode)
                 put("capturedAtMillis", entry.capturedAtMillis)
+                put("trial", entry.photo.trial)
+                put("legacy", entry.legacy)
+                put("originalId", entry.originalId)
             })
         }
         val edit = preferences.edit().putString("photos_v1", array.toString())

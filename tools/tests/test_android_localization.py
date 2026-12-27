@@ -29,6 +29,29 @@ def formats(text):
 
 
 class AndroidLocalizationTest(unittest.TestCase):
+    def test_purchase_copy_and_sample_assets(self):
+        for folder in ["values", "values-zh-rCN", *LOCALES.values()]:
+            strings = resources(ROOT / "main/res" / folder)
+            full = resources(ROOT / "galaxyFull/res" / folder)
+            self.assertEqual(3, len(strings["string", "scene_labels"].text.split("|")))
+            self.assertEqual(4, len(strings["string", "bundle_includes"].text.split("|")))
+            self.assertNotIn("ToviCam", strings["string", "product_info_body"].text)
+            for key in ("product_info_body", "product_info_title", "privacy_channel_body"):
+                self.assertNotRegex(full["string", key].text, r"(?i)tovi|\bpro\b")
+
+        camera = ROOT / "main/kotlin/com/team/phytoy/camera"
+        styles = (camera / "CameraStyle.kt").read_text()
+        entries = re.findall(r'titleRes = R\.string\.(\w+),.*?profileVersion = "(.*?)",.*?toyProfileAsset = "(.*?)"', styles, re.S)
+        self.assertEqual(10, len(entries))
+        self.assertEqual(10, len(set(asset for _, _, asset in entries)))
+        base = resources(ROOT / "main/res/values")
+        for title, version, asset in entries:
+            self.assertTrue(("string", title) in base, title)
+            self.assertTrue((ROOT.parents[1] / "sdk/src/main/assets/phytoy" / asset).is_file(), asset)
+            self.assertTrue(asset.endswith("_v" + version.removesuffix(".0").removesuffix(".0").replace(".", "_") + ".ptp"), asset)
+        for source in ("style_source_dh_color", "design_street_reference"):
+            self.assertTrue(list((ROOT / "main/res").glob(f"drawable*/{source}.*")), source)
+
     def test_full_edition_overrides_brand_and_privacy_in_every_locale(self):
         base = resources(ROOT / "main/res/values")
         full = resources(ROOT / "galaxyFull/res/values")

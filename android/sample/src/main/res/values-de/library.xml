@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="album_favorites">Favoriten</string>
+    <string name="all_cameras">Alle Kameras</string>
+    <string name="no_favorites">Tippe auf das Herz eines Fotos, um es hier zu sehen.</string>
+    <string name="no_matches">Keine Fotos für diese Filter.</string>
+    <string name="reset_filters">Filter löschen</string>
+    <string name="photo_original">Original</string>
+    <string name="has_original">+ Original</string>
+    <string name="compare_original">Gedrückt halten · Original zeigen</string>
+    <string name="show_finished">Original · Bearbeitung zeigen</string>
+    <string name="reuse_camera">Kamera verwenden</string>
+    <string name="share_finished">Bearbeitung teilen</string>
+    <string name="delete_finished">Bearbeitung löschen, Original behalten</string>
+    <string name="delete_original">Original löschen, Bearbeitung behalten</string>
+    <string name="delete_single_original">Original löschen</string>
+    <string name="pin_camera">%1$s anheften</string>
+    <string name="unpin_camera">%1$s lösen</string>
+    <string name="camera_pinned">%1$s angeheftet</string>
+    <string name="camera_unpinned">%1$s gelöst</string>
+    <string name="gallery_photos_tab">Fotos</string>
+    <string name="gallery_videos_tab">8mm-Video</string>
+    <string name="gallery_videos_empty">Noch keine 8mm-Clips\nTippe auf 8mm zum Aufnehmen oder auf Import zum Umwandeln</string>
+    <string name="gallery_delete_video_confirm">Dieses 8mm-Video dauerhaft vom Gerät löschen?</string>
+    <string name="gallery_delete_selected_confirm">%1$d ausgewählte Elemente dauerhaft vom Gerät löschen?</string>
+    <string name="gallery_video_cell_description">8mm-Video, %1$s</string>
+    <string name="gallery_share_video_title">8mm-Video teilen</string>
+    <string name="gallery_open_movies_hint">Movies/PhyToy in der Galerie öffnen</string>
+    <string name="gallery_tab_selected">Ausgewählt</string>
+    <string name="gallery_tab_unselected">Nicht ausgewählt</string>
+    <string name="focus_mode_auto_hint">Autofokus (AF)</string>
+    <string name="focus_mode_distant_hint">1m–∞ · Fester Fernfokus</string>
+    <string name="focus_mode_macro_hint">4cm Makro · Näher herangehen zum Scharfstellen</string>
+    <string name="sample_lightbox_hint">Halten für Original · Wischen für nächste Szene</string>
+    <string name="settings_retro_display">Retro-LCD-Statusleiste</string>
+    <string name="settings_retro_display_hint">Akku, verbleibende Aufnahmen und Qualität über dem Sucher anzeigen</string>
+</resources>

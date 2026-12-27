@@ -1,6 +1,7 @@
 package com.team.phytoy.camera
 
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -16,6 +17,7 @@ import android.graphics.Typeface
 import android.text.TextPaint
 import android.text.TextUtils
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -28,6 +30,42 @@ import kotlin.math.sin
  * onto still photos and 8mm video frames.
  */
 internal object RetroFinishingRenderer {
+
+    private val lcdTilePaints = ConcurrentHashMap<Int, Paint>()
+
+    /** Returns true for toy cameras equipped with the classic Harinezumi LCD pixel-grid aesthetic. */
+    fun hasLcdGrid(styleCode: String): Boolean =
+        CameraStyle.entries.any { it.shortCode == styleCode && it.sensorGrid != null }
+
+    /** Computes resolution-proportional LCD cell pitch (~135 cells across the short edge). */
+    fun lcdGridPitch(width: Int, height: Int): Int {
+        val minDim = min(width, height).coerceAtLeast(1)
+        return (minDim / 135f).roundToInt().coerceIn(4, 20)
+    }
+
+    /**
+     * Draws a resolution-proportional vintage LCD subpixel grid directly onto [canvas].
+     * Shared by live viewfinder [LcdMask], captured stills, imported photos, and 8mm videos
+     * so preview and saved output match in grid density and look.
+     */
+    fun drawLcdGrid(canvas: Canvas, width: Int, height: Int) {
+        if (width <= 0 || height <= 0) return
+        val pitch = lcdGridPitch(width, height)
+        val paint = lcdTilePaints.getOrPut(pitch) {
+            val line = max(1, (pitch / 6f).roundToInt())
+            val tile = Bitmap.createBitmap(pitch, pitch, Bitmap.Config.ARGB_8888)
+            for (i in 0 until pitch) {
+                for (t in 0 until line) {
+                    tile.setPixel(t, i, 0x1E081817)
+                    tile.setPixel(i, t, 0x2E071614)
+                }
+            }
+            Paint().apply {
+                shader = BitmapShader(tile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+            }
+        }
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+    }
 
     /** Derives the uppercase short imprint wordmark from the flavor's software name (e.g. ToviCam -> TOVI, Pomi Camera -> POMI). */
     fun resolveBrandWordmark(softwareName: String = BuildConfig.PHOTO_SOFTWARE_NAME): String {
@@ -157,16 +195,20 @@ internal object RetroFinishingRenderer {
         capturedAtMillis: Long,
         brandName: String = resolveBrandWordmark(),
         isoLabel: String = "ISO 200",
+        lcdGridEnabled: Boolean = hasLcdGrid(styleCode),
     ): Bitmap {
         val stampText = DateStampRenderer.formatStamp(dateStampMode, capturedAtMillis)
-        if (frameMode == RetroFrameMode.NONE && !lightLeakEnabled && stampText == null) {
+        if (frameMode == RetroFrameMode.NONE && !lightLeakEnabled && !lcdGridEnabled && stampText == null) {
             return source
         }
 
-        // First render light leak + date stamp directly onto the exposed image area
-        val exposed = if (lightLeakEnabled || stampText != null) {
+        // Render LCD pixel grid, light leak, and date stamp onto the exposed image area in the exact preview order.
+        val exposed = if (lcdGridEnabled || lightLeakEnabled || stampText != null) {
             val copy = source.copy(Bitmap.Config.ARGB_8888, true)
             val canvas = Canvas(copy)
+            if (lcdGridEnabled) {
+                drawLcdGrid(canvas, copy.width, copy.height)
+            }
             if (lightLeakEnabled) {
                 drawLightLeak(canvas, copy.width, copy.height, capturedAtMillis)
             }
@@ -212,12 +254,14 @@ internal object RetroFinishingRenderer {
         frameIndex: Long,
         brandName: String = resolveBrandWordmark(),
         isoLabel: String = "ISO 200",
+        lcdGridEnabled: Boolean = hasLcdGrid(styleCode),
     ) {
         val phase = frameIndex * 0.14f
         when (frameMode) {
             RetroFrameMode.NONE -> {
                 val dst = Rect(0, 0, outWidth, outHeight)
                 canvas.drawBitmap(source, srcRect, dst, paint)
+                if (lcdGridEnabled) drawLcdGrid(canvas, outWidth, outHeight)
                 if (lightLeakEnabled) drawLightLeak(canvas, outWidth, outHeight, seed, phase)
                 if (dateStampText != null) DateStampRenderer.drawOnCanvas(canvas, outWidth, outHeight, dateStampText)
             }
@@ -234,9 +278,10 @@ internal object RetroFinishingRenderer {
                 val save = canvas.save()
                 canvas.clipRect(inner)
                 canvas.drawBitmap(source, srcRect, inner, paint)
-                if (lightLeakEnabled) {
+                if (lcdGridEnabled || lightLeakEnabled) {
                     canvas.translate(inner.left.toFloat(), inner.top.toFloat())
-                    drawLightLeak(canvas, inner.width(), inner.height(), seed, phase)
+                    if (lcdGridEnabled) drawLcdGrid(canvas, inner.width(), inner.height())
+                    if (lightLeakEnabled) drawLightLeak(canvas, inner.width(), inner.height(), seed, phase)
                 }
                 canvas.restoreToCount(save)
                 if (dateStampText != null) {
@@ -260,9 +305,10 @@ internal object RetroFinishingRenderer {
                 val save = canvas.save()
                 canvas.clipRect(inner)
                 canvas.drawBitmap(source, srcRect, inner, paint)
-                if (lightLeakEnabled) {
+                if (lcdGridEnabled || lightLeakEnabled) {
                     canvas.translate(inner.left.toFloat(), inner.top.toFloat())
-                    drawLightLeak(canvas, inner.width(), inner.height(), seed, phase)
+                    if (lcdGridEnabled) drawLcdGrid(canvas, inner.width(), inner.height())
+                    if (lightLeakEnabled) drawLightLeak(canvas, inner.width(), inner.height(), seed, phase)
                 }
                 canvas.restoreToCount(save)
                 if (dateStampText != null) {
@@ -280,9 +326,10 @@ internal object RetroFinishingRenderer {
                 val save = canvas.save()
                 canvas.clipRect(inner)
                 canvas.drawBitmap(source, srcRect, inner, paint)
-                if (lightLeakEnabled) {
+                if (lcdGridEnabled || lightLeakEnabled) {
                     canvas.translate(inner.left.toFloat(), inner.top.toFloat())
-                    drawLightLeak(canvas, inner.width(), inner.height(), seed, phase)
+                    if (lcdGridEnabled) drawLcdGrid(canvas, inner.width(), inner.height())
+                    if (lightLeakEnabled) drawLightLeak(canvas, inner.width(), inner.height(), seed, phase)
                 }
                 canvas.restoreToCount(save)
                 if (dateStampText != null) {

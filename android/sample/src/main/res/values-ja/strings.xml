@@ -36,7 +36,7 @@
     <string name="camera_first_use_done">わかりました</string>
     <string name="camera_first_use_hint">画面をタップしてピントを合わせ、上下にスワイプして明るさを調整します。EV やズームをタップすると細かく調整できます。</string>
     <string name="camera_gallery_action">写真を見る</string>
-    <string name="camera_header_description">ToviCam。現在のスタイル：%1$s</string>
+    <string name="camera_header_description">Tovi Camera。現在のスタイル：%1$s</string>
     <string name="camera_overheated">端末の温度が高くなっています。冷めるまでお待ちください。プレビューは自動的に再開します。</string>
     <string name="camera_preview_stalled">プレビューが停止しました。カメラを再起動して続けてください。</string>
     <string name="camera_preview_style">ライブプレビューは無料・解除すると写真を保存できます</string>
@@ -149,7 +149,7 @@
     <string name="metrics_waiting">エンジンのフレームを待機中</string>
     <string name="no_photo_yet">撮影すると、ここに最初の写真が表示されます</string>
     <string name="permission_allow_camera">カメラを許可</string>
-    <string name="permission_camera_body">ToviCam は、プレビューとご自身で撮影する写真にカメラを使用します。画像処理は端末内で行い、写真は Pictures/PhyToy に保存されます。</string>
+    <string name="permission_camera_body">Tovi Camera は、プレビューとご自身で撮影する写真にカメラを使用します。画像処理は端末内で行い、写真は Pictures/PhyToy に保存されます。</string>
     <string name="permission_camera_title">カメラを有効にする</string>
     <string name="permission_continue">続ける</string>
     <string name="permission_not_now">後で</string>
@@ -179,12 +179,12 @@
     <string name="photo_zoom_reset">画面に合わせる</string>
     <string name="photo_zoom_state">ズーム %1$.1f 倍</string>
     <string name="preparing_capture">フォーカスと露出を固定中…</string>
-    <string name="privacy_channel_body">更新日：2026 年 10 月 6 日\n\nカメラへのアクセスは、前面に表示されたファインダーと、ご自身で撮影する写真に使用します。画像は端末内で処理され、一時フレームはセッション終了時に解放されます。位置情報やマイクへのアクセスは要求しません。\n\n写真は Pictures/PhyToy に保存されます。JPEG のメタデータには撮影日時、露出、カメラスタイルが含まれ、位置情報は追加しません。アプリまたは端末のギャラリーで削除できます。アンインストールしても保存済みの写真は削除されません。共有時には、選択した写真のみを指定したアプリに渡します。\n\nカメラ設定、アクセス許可の状態、写真一覧、保護された購入レシートは端末の非公開領域に保存します。アプリのストレージを消去すると、このローカルデータは削除されます。同じ %2$s を使い、購入元のストアで購入を復元できます。異なるストアの購入は自動的に引き継がれません。\n\n購入と復元には %1$s とネットワーク接続が必要です。ストアが独自の規約とプライバシーポリシーに基づいて決済を処理し、ToviCam はカード情報を受け取りません。Galaxy Store 版では購入確認のため、購入識別子を Samsung に送信します。アプリに独立したアカウント、広告、写真のアップロード、提供元の分析サービスはありません。決済 SDK は独自サービスの診断データを処理する場合があります。アプリはローカル診断情報を自動アップロードしません。\n\nAndroid の設定 → アプリ → ToviCam → 権限で、カメラへのアクセス許可を取り消せます。サポートメッセージは、お問い合わせを選んだ場合にのみ、ご自身のメールアプリから送信されます。</string>
+    <string name="privacy_channel_body">更新日：2026 年 10 月 6 日\n\nカメラへのアクセスは、前面に表示されたファインダーと、ご自身で撮影する写真に使用します。画像は端末内で処理され、一時フレームはセッション終了時に解放されます。位置情報やマイクへのアクセスは要求しません。\n\n写真は Pictures/PhyToy に保存されます。JPEG のメタデータには撮影日時、露出、カメラスタイルが含まれ、位置情報は追加しません。アプリまたは端末のギャラリーで削除できます。アンインストールしても保存済みの写真は削除されません。共有時には、選択した写真のみを指定したアプリに渡します。\n\nカメラ設定、アクセス許可の状態、写真一覧、保護された購入レシートは端末の非公開領域に保存します。アプリのストレージを消去すると、このローカルデータは削除されます。同じ %2$s を使い、購入元のストアで購入を復元できます。異なるストアの購入は自動的に引き継がれません。\n\n購入と復元には %1$s とネットワーク接続が必要です。ストアが独自の規約とプライバシーポリシーに基づいて決済を処理し、Tovi Camera はカード情報を受け取りません。Galaxy Store 版では購入確認のため、購入識別子を Samsung に送信します。アプリに独立したアカウント、広告、写真のアップロード、提供元の分析サービスはありません。決済 SDK は独自サービスの診断データを処理する場合があります。アプリはローカル診断情報を自動アップロードしません。\n\nAndroid の設定 → アプリ → Tovi Camera → 権限で、カメラへのアクセス許可を取り消せます。サポートメッセージは、お問い合わせを選んだ場合にのみ、ご自身のメールアプリから送信されます。</string>
     <string name="processing_photo">%1$s で現像中…</string>
     <string name="product_about_title">カメラと撮影のガイド</string>
-    <string name="product_info_body">6 種類のカメラスタイルで、端末内で画像を処理します。DH 2++ のカラーとモノクロは無料です。他の 4 種類はそれぞれ一度の購入で解除でき、撮影機能の解除前にライブプレビューを試せます。\n\nファインダーをタップしてピントを合わせ、上下にスワイプして露出を調整し、ピンチでズームします。写真は Pictures/PhyToy に保存され、サムネイルをタップして写真一覧で確認できます。設定では画質、構図グリッド、撮影時のフィードバック、撮影後の確認を選べます。\n\nプレビューと写真は同じ画像処理エンジンを使用します。解像度、センサー処理、ランダムノイズにより細部が少し異なる場合があります。端末が熱くなると、安定動作のためプレビュー速度を調整します。\n\n各スタイルは独自の解釈であり、実機の認定された再現ではなく、カメラメーカーの公認も受けていません。\n\nエンジンとアプリ：MIT ライセンス。他のウェブサイトのサンプル写真は含まれていません。</string>
+    <string name="product_info_body">ファインダーをタップしてピントを合わせ、上下にスワイプして露出を調整し、ピンチでズームします。写真は Pictures/PhyToy に保存され、サムネイルをタップして写真一覧で確認できます。設定では画質、構図グリッド、撮影時のフィードバック、撮影後の確認を選べます。\n\nプレビューと写真は同じ画像処理エンジンを使用します。解像度、センサー処理、ランダムノイズにより細部が少し異なる場合があります。端末が熱くなると、安定動作のためプレビュー速度を調整します。\n\n各スタイルは独自の解釈であり、実機の認定された再現ではなく、カメラメーカーの公認も受けていません。\n\nエンジンとアプリ：MIT ライセンス。他のウェブサイトのサンプル写真は含まれていません。</string>
     <string name="product_info_close">閉じる</string>
-    <string name="product_info_title">ToviCam · %1$s</string>
+    <string name="product_info_title">Tovi Camera · %1$s</string>
     <string name="product_licenses_title">オープンソースライセンス</string>
     <string name="product_privacy_title">プライバシー</string>
     <string name="product_wordmark">Tovi Camera</string>
@@ -242,7 +242,7 @@
     <string name="review_photo_description">%1$s スタイルで保存した写真、%2$d × %3$d ピクセル</string>
     <string name="review_position">%1$d / %2$d</string>
     <string name="review_saved_details">%1$s・%2$d × %3$d・保存済み</string>
-    <string name="settings_about">ToviCam について</string>
+    <string name="settings_about">Tovi Camera について</string>
     <string name="settings_about_hint">カメラガイドとアプリ情報を確認します。</string>
     <string name="settings_about_short">カメラガイドとアプリ情報</string>
     <string name="settings_back">戻る</string>

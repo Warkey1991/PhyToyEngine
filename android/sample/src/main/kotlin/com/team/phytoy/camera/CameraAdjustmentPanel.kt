@@ -1,99 +1,163 @@
 package com.team.phytoy.camera
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.ColorStateList
-import android.graphics.Color
 import android.graphics.Canvas
-import android.graphics.Typeface
+import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Typeface
 import android.graphics.drawable.ClipDrawable
-import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
+import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
-import android.view.View
 import android.view.MotionEvent
+import android.view.View
+import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.SeekBar
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.roundToInt
 
-/** An inline camera control. Values are always bounded by this camera's capabilities. */
+/**
+ * Unified, sleek dark-gold frosted adjustment card for precision Zoom and Exposure (EV).
+ * Replaces detached stacked pills with a single cohesive Leica-style camera dial card.
+ */
 internal class CameraAdjustmentPanel(context: Context) : FrameLayout(context) {
-    private val content = FrameLayout(context).apply {
-        setPadding(dp(4), dp(4), dp(4), 0)
+    private val card = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(12), dp(2), dp(12), dp(4))
+        background = GradientDrawable().apply {
+            setColor(0xE8121317.toInt())
+            cornerRadius = dp(18).toFloat()
+            setStroke(maxOf(1, dp(1)), 0x40FFC629)
+        }
+        elevation = dp(8f)
         isClickable = true
     }
+    private val headerRow = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+    }
     private val title = TextView(context).apply {
-        setTextColor(Color.WHITE)
-        textSize = if (resources.configuration.fontScale >= 1.5f) 16f else 22f
-        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        setTextColor(ACCENT)
+        textSize = 15.5f
+        typeface = Typeface.create("monospace", Typeface.BOLD)
         gravity = Gravity.CENTER
-        minimumHeight = dp(36)
-        setPadding(dp(14), dp(4), dp(14), dp(4))
-        background = GradientDrawable().apply { setColor(0xE60B0B0C.toInt()); cornerRadius = dp(24).toFloat() }
+        includeFontPadding = false
+        maxLines = 1
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
     private val slider = DirectionalSeekBar(context).apply {
         id = R.id.adjustment_slider
-        progressTintList = ColorStateList.valueOf(ACCENT)
-        thumbTintList = ColorStateList.valueOf(ToviTheme.TEXT)
-        thumb = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(ToviTheme.TEXT); setSize(dp(12), dp(12)) }
-        val track = GradientDrawable().apply { setColor(0x998A8A8A.toInt()); setSize(dp(2), dp(2)); cornerRadius = dp(1).toFloat() }
-        val fill = ClipDrawable(GradientDrawable().apply { setColor(ACCENT); cornerRadius = dp(1).toFloat() }, Gravity.START, ClipDrawable.HORIZONTAL)
+        splitTrack = false
+        thumb = LayerDrawable(arrayOf(
+            GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(ACCENT)
+                setSize(dp(16), dp(16))
+            },
+            InsetDrawable(
+                GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.WHITE)
+                    setSize(dp(12), dp(12))
+                },
+                dp(2),
+            ),
+        ))
+        val track = GradientDrawable().apply {
+            setColor(0x4DFFFFFF)
+            setSize(dp(3), dp(3))
+            cornerRadius = dp(2).toFloat()
+        }
+        val fill = ClipDrawable(
+            GradientDrawable().apply {
+                setColor(ACCENT)
+                cornerRadius = dp(2).toFloat()
+            },
+            Gravity.START,
+            ClipDrawable.HORIZONTAL,
+        )
         progressDrawable = LayerDrawable(arrayOf(track, fill)).apply {
-            setId(0, android.R.id.background); setId(1, android.R.id.progress)
-            setLayerHeight(0, dp(2)); setLayerHeight(1, dp(2))
-            setLayerGravity(0, Gravity.CENTER_VERTICAL); setLayerGravity(1, Gravity.CENTER_VERTICAL)
+            setId(0, android.R.id.background)
+            setId(1, android.R.id.progress)
+            setLayerHeight(0, dp(3))
+            setLayerHeight(1, dp(3))
+            setLayerGravity(0, Gravity.CENTER_VERTICAL)
+            setLayerGravity(1, Gravity.CENTER_VERTICAL)
         }
     }
     private val exposureSun = object : View(context) {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ACCENT; strokeWidth = dp(2).toFloat(); strokeCap = Paint.Cap.ROUND }
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = ACCENT
+            strokeWidth = dp(1.6f)
+            strokeCap = Paint.Cap.ROUND
+        }
         override fun onDraw(canvas: Canvas) {
             val x = width / 2f
             val y = height / 2f
             paint.style = Paint.Style.FILL
-            canvas.drawCircle(x, y, dp(5).toFloat(), paint)
+            canvas.drawCircle(x, y, dp(4f), paint)
+            paint.style = Paint.Style.STROKE
             for (i in 0..7) {
-                val angle = Math.PI * i / 4
-                canvas.drawLine(x + (Math.cos(angle) * dp(8)).toFloat(), y + (Math.sin(angle) * dp(8)).toFloat(),
-                    x + (Math.cos(angle) * dp(11)).toFloat(), y + (Math.sin(angle) * dp(11)).toFloat(), paint)
+                val angle = Math.PI * i / 4.0
+                canvas.drawLine(
+                    x + (kotlin.math.cos(angle) * dp(6.5f)).toFloat(),
+                    y + (kotlin.math.sin(angle) * dp(6.5f)).toFloat(),
+                    x + (kotlin.math.cos(angle) * dp(9f)).toFloat(),
+                    y + (kotlin.math.sin(angle) * dp(9f)).toFloat(),
+                    paint,
+                )
             }
         }
     }.apply { visibility = GONE; importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
-    private val actions = LinearLayout(context).apply {
+
+    private val resetButton = buildActionButton(R.id.adjustment_reset, isPrimary = false)
+    private val doneButton = buildActionButton(R.id.adjustment_done, isPrimary = true)
+    private val verticalActions = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        gravity = Gravity.CENTER
-        minimumHeight = dp(48)
+        gravity = Gravity.CENTER_HORIZONTAL
+        visibility = GONE
     }
     private val bodyScroll = ScrollView(context).apply {
         isFillViewport = false
-        isVerticalScrollBarEnabled = true
+        isVerticalScrollBarEnabled = false
+        overScrollMode = OVER_SCROLL_NEVER
     }
-    private val actionButtons = mutableListOf<TextView>()
-    private var actionColumns = 0
-    private var arrangedActionCount = 0
+    private enum class Mode { NONE, EXPOSURE, ZOOM }
+    private var mode = Mode.NONE
     private var maximumPanelHeight = Int.MAX_VALUE
     private var onValue: ((Int) -> Unit)? = null
     val isVerticalExposure: Boolean get() = slider.vertical
+    val isShowingExposure: Boolean get() = visibility == VISIBLE && mode == Mode.EXPOSURE
+    val isShowingZoom: Boolean get() = visibility == VISIBLE && mode == Mode.ZOOM
 
     init {
         id = R.id.adjustment_panel
         visibility = GONE
-        addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        val body = LinearLayout(context).apply {
+        resetButton.setText(R.string.camera_adjust_reset)
+        doneButton.setText(R.string.camera_adjust_done)
+        doneButton.setOnClickListener { dismiss() }
+
+        val scrollContent = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            addView(title, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.CENTER_HORIZONTAL })
-            addView(exposureSun, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(28)))
+            gravity = Gravity.CENTER_HORIZONTAL
+            addView(headerRow, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            addView(exposureSun, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(22)))
             addView(slider, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(48)))
+            addView(verticalActions, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }
-        bodyScroll.addView(body, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        // The title and slider can scroll in a very short window; Done stays visible.
-        content.addView(bodyScroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        content.addView(actions, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+        bodyScroll.addView(scrollContent, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        card.addView(bodyScroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        addView(card, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
         slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
                 if (fromUser) onValue?.invoke(progress)
@@ -102,14 +166,13 @@ internal class CameraAdjustmentPanel(context: Context) : FrameLayout(context) {
             override fun onStopTrackingTouch(seekBar: SeekBar) = Unit
         })
         slider.onVerticalProgress = { progress -> onValue?.invoke(progress) }
+        arrangeHorizontalLayout()
     }
 
     fun showExposure(index: Int, minimum: Int, maximum: Int, step: Float, onSelected: (Int) -> Unit) {
         if (minimum >= maximum || step <= 0f) return
-        setSliderDirection(resources.configuration.fontScale < 1.5f && maximumPanelHeight >= dp(252))
-        actions.removeAllViews()
-        actionButtons.clear()
-        actionColumns = 0
+        mode = Mode.EXPOSURE
+        setSliderDirection(resources.configuration.fontScale < 1.5f && maximumPanelHeight >= dp(260))
         val update = { value: Int ->
             title.text = context.getString(R.string.camera_adjust_exposure_readout, value * step)
             slider.contentDescription = title.text
@@ -123,22 +186,19 @@ internal class CameraAdjustmentPanel(context: Context) : FrameLayout(context) {
             update(value)
             onSelected(value)
         }
-        addAction(context.getString(R.string.camera_adjust_reset), R.id.adjustment_reset) {
+        resetButton.setOnClickListener {
             val reset = 0.coerceIn(minimum, maximum)
             slider.progress = reset - minimum
             update(reset)
             onSelected(reset)
         }
-        addDoneAction()
-        visibility = VISIBLE
+        present()
     }
 
     fun showZoom(ratio: Float, minimum: Float, maximum: Float, onSelected: (Float) -> Unit) {
         if (minimum <= 0f || minimum >= maximum) return
+        mode = Mode.ZOOM
         setSliderDirection(false)
-        actions.removeAllViews()
-        actionButtons.clear()
-        actionColumns = 0
         val span = ln(maximum / minimum)
         fun fromProgress(progress: Int): Float = (minimum * exp(span * progress / 1000f)).coerceIn(minimum, maximum)
         fun toProgress(value: Float): Int = (ln(value.coerceIn(minimum, maximum) / minimum) / span * 1000f).roundToInt()
@@ -155,51 +215,113 @@ internal class CameraAdjustmentPanel(context: Context) : FrameLayout(context) {
             update(value)
             onSelected(value)
         }
-        addAction(context.getString(R.string.camera_adjust_reset), R.id.adjustment_reset) {
+        resetButton.setOnClickListener {
             val reset = 1f.coerceIn(minimum, maximum)
             slider.progress = toProgress(reset)
             update(reset)
             onSelected(reset)
         }
-        addDoneAction()
-        visibility = VISIBLE
+        present()
     }
 
     fun dismiss(): Boolean {
         if (visibility != VISIBLE) return false
+        animate().cancel()
         visibility = GONE
+        mode = Mode.NONE
         onValue = null
         return true
     }
 
-    private fun addDoneAction() = addAction(context.getString(R.string.camera_adjust_done), R.id.adjustment_done) { dismiss() }
+    private fun present() {
+        val wasVisible = visibility == VISIBLE
+        visibility = VISIBLE
+        if (!wasVisible && ValueAnimator.areAnimatorsEnabled()) {
+            alpha = 0f
+            translationY = dp(10).toFloat()
+            animate().alpha(1f).translationY(0f).setDuration(160L).setInterpolator(DecelerateInterpolator()).start()
+        } else {
+            alpha = 1f
+            translationY = 0f
+        }
+    }
+
+    private fun detach(view: View) {
+        (view.parent as? android.view.ViewGroup)?.removeView(view)
+    }
+
+    private fun arrangeHorizontalLayout() {
+        headerRow.removeAllViews()
+        verticalActions.removeAllViews()
+        detach(resetButton)
+        detach(title)
+        detach(doneButton)
+        card.setPadding(dp(12), dp(2), dp(12), dp(4))
+        title.textSize = if (resources.configuration.fontScale >= 1.5f) 14f else 16f
+        val compactStacked = resources.configuration.fontScale >= 1.5f
+        if (compactStacked) {
+            headerRow.addView(title, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(36)))
+            verticalActions.orientation = LinearLayout.HORIZONTAL
+            verticalActions.visibility = VISIBLE
+            verticalActions.addView(resetButton, LinearLayout.LayoutParams(0, dp(48), 1f))
+            verticalActions.addView(doneButton, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(6) })
+        } else {
+            // Sleek single header row: [Reset]   2.0×   [Done]
+            headerRow.addView(resetButton, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)))
+            headerRow.addView(title, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            headerRow.addView(doneButton, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)))
+            verticalActions.visibility = GONE
+        }
+    }
+
+    private fun arrangeVerticalLayout() {
+        headerRow.removeAllViews()
+        verticalActions.removeAllViews()
+        detach(resetButton)
+        detach(title)
+        detach(doneButton)
+        card.setPadding(dp(8), dp(8), dp(8), dp(4))
+        title.textSize = 12f
+        headerRow.addView(title, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        verticalActions.orientation = LinearLayout.VERTICAL
+        verticalActions.visibility = VISIBLE
+        verticalActions.addView(resetButton, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(48)))
+        verticalActions.addView(doneButton, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(48)))
+    }
 
     private fun setSliderDirection(vertical: Boolean) {
         slider.vertical = vertical
         exposureSun.visibility = if (vertical) VISIBLE else GONE
         slider.layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(if (vertical) 128 else 48))
-        title.textSize = if (vertical) 13f else if (resources.configuration.fontScale >= 1.5f) 16f else 22f
-        if (!vertical) slider.background = GradientDrawable().apply { setColor(0xB80B0B0C.toInt()); cornerRadius = dp(24).toFloat() }
-        else slider.background = null
+        if (vertical) arrangeVerticalLayout() else arrangeHorizontalLayout()
         requestLayout()
     }
 
-    private fun addAction(label: String, viewId: Int = View.NO_ID, action: () -> Unit) {
-        val button = TextView(context).apply {
-            id = viewId
-            text = label
-            setTextColor(ToviTheme.TEXT)
-            background = GradientDrawable().apply { setColor(0x990B0B0C.toInt()); cornerRadius = dp(20).toFloat() }
-            textSize = 10f
-            gravity = Gravity.CENTER
-            minimumHeight = dp(48)
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { action() }
+    private fun buildActionButton(viewId: Int, isPrimary: Boolean): TextView = TextView(context).apply {
+        id = viewId
+        textSize = 12f
+        typeface = Typeface.create("sans-serif-medium", if (isPrimary) Typeface.BOLD else Typeface.NORMAL)
+        setTextColor(if (isPrimary) ACCENT else ToviTheme.MUTED)
+        gravity = Gravity.CENTER
+        includeFontPadding = false
+        minWidth = dp(48)
+        minimumHeight = dp(48)
+        setPadding(dp(10), 0, dp(10), 0)
+        val fill = GradientDrawable().apply {
+            setColor(if (isPrimary) 0x22FFC629 else Color.TRANSPARENT)
+            cornerRadius = dp(14).toFloat()
+            if (isPrimary) setStroke(maxOf(1, dp(1)), 0x55FFC629)
         }
-        actionButtons.add(button)
-        requestLayout()
+        val mask = GradientDrawable().apply {
+            setColor(Color.WHITE)
+            cornerRadius = dp(14).toFloat()
+        }
+        background = InsetDrawable(
+            RippleDrawable(ColorStateList.valueOf(0x28FFFFFF), fill, mask),
+            0, dp(9), 0, dp(9),
+        )
+        isClickable = true
+        isFocusable = true
     }
 
     fun setMaximumPanelHeight(height: Int) {
@@ -209,46 +331,31 @@ internal class CameraAdjustmentPanel(context: Context) : FrameLayout(context) {
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val availableWidth = (MeasureSpec.getSize(widthMeasureSpec) - dp(8)).coerceAtLeast(0)
-        val buttonWidth = actionButtons.maxOfOrNull { button ->
-            (button.paint.measureText(button.text.toString()) + button.paddingLeft + button.paddingRight).roundToInt()
-                .coerceAtLeast(dp(48))
-        } ?: dp(48)
-        val columns = minOf(actionButtons.size.coerceAtLeast(1), (availableWidth / buttonWidth.coerceAtLeast(1)).coerceAtLeast(1))
-        if (columns != actionColumns || actionButtons.size != arrangedActionCount) {
-            actions.removeAllViews()
-            actionButtons.forEach { button -> (button.parent as? LinearLayout)?.removeView(button) }
-            actionButtons.chunked(columns).forEach { buttons ->
-                val row = LinearLayout(context).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER
-                    minimumHeight = dp(48)
-                }
-                buttons.forEach { button ->
-                    row.addView(button, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-                }
-                actions.addView(row, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-            }
-            actionColumns = columns
-            arrangedActionCount = actionButtons.size
-        }
-        actions.measure(MeasureSpec.makeMeasureSpec(availableWidth, MeasureSpec.EXACTLY),
-            MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
-        (bodyScroll.layoutParams as LayoutParams).bottomMargin = actions.measuredHeight
         val parentLimit = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED) Int.MAX_VALUE
-            else MeasureSpec.getSize(heightMeasureSpec)
+        else MeasureSpec.getSize(heightMeasureSpec)
         val limit = minOf(parentLimit, maximumPanelHeight)
         val limitedHeight = if (limit == Int.MAX_VALUE) heightMeasureSpec
-            else MeasureSpec.makeMeasureSpec(limit, MeasureSpec.AT_MOST)
+        else MeasureSpec.makeMeasureSpec(limit, MeasureSpec.AT_MOST)
         super.onMeasure(widthMeasureSpec, limitedHeight)
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
-    /** Keep the native SeekBar range/keyboard accessibility while drawing exposure vertically. */
+    private fun dp(value: Float) = value * resources.displayMetrics.density
+
+    /** Keep the native SeekBar range/keyboard accessibility while drawing refined camera dial ticks. */
     private class DirectionalSeekBar(context: Context) : SeekBar(context) {
         var vertical = false
         var onVerticalProgress: ((Int) -> Unit)? = null
-        private val ticks = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x99FFFFFF.toInt(); strokeWidth = resources.displayMetrics.density }
+        private val minorTick = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x55FFFFFF
+            strokeWidth = resources.displayMetrics.density
+            strokeCap = Paint.Cap.ROUND
+        }
+        private val majorTick = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xAAFFFFFF.toInt()
+            strokeWidth = resources.displayMetrics.density * 1.2f
+            strokeCap = Paint.Cap.ROUND
+        }
 
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             if (!vertical) super.onMeasure(widthMeasureSpec, heightMeasureSpec)
@@ -267,11 +374,15 @@ internal class CameraAdjustmentPanel(context: Context) : FrameLayout(context) {
             if (!vertical) {
                 super.onDraw(canvas)
                 val unit = resources.displayMetrics.density
-                val left = paddingLeft + unit * 8
-                val right = width - paddingRight - unit * 8
-                for (i in 0..14) {
-                    val x = left + (right - left) * i / 14f
-                    canvas.drawLine(x, height / 2f + unit * 8, x, height / 2f + unit * if (i % 2 == 0) 12 else 10, ticks)
+                val left = paddingLeft + unit * 6
+                val right = width - paddingRight - unit * 6
+                val count = 20
+                for (i in 0..count) {
+                    val x = left + (right - left) * i / count.toFloat()
+                    val major = i % 5 == 0
+                    val top = height / 2f + unit * 9f
+                    val bottom = top + unit * if (major) 5.5f else 3f
+                    canvas.drawLine(x, top, x, bottom, if (major) majorTick else minorTick)
                 }
             } else {
                 val save = canvas.save()

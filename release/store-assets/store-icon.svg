@@ -1,10 +1,27 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
-  <title id="title">ToviCam store icon</title>
-  <desc id="desc">Original yellow camera mark with concentric lens rings on a full square charcoal background.</desc>
-  <rect width="512" height="512" fill="#171717"/>
-  <g transform="translate(-20 -31.5) scale(11.5)">
-    <path d="M13,14h7l2,-3h6l2,3h5c2.2,0 4,1.8 4,4v17c0,2.2 -1.8,4 -4,4H13c-2.2,0 -4,-1.8 -4,-4V18c0,-2.2 1.8,-4 4,-4z" fill="#F4B942"/>
-    <circle cx="24" cy="26" r="8" fill="#171717"/>
-    <circle cx="24" cy="26" r="5" fill="#F4B942"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img">
+  <title>Tovi Camera</title>
+  <desc>Black camera with a T cutout, red shutter and ivory lens ring.</desc>
+  <rect width="512" height="512" fill="#FFCD38"/>
+  <g transform="translate(56 113)">
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="280" viewBox="56 113 400 280">
+  <title>Tovi Camera</title>
+  <defs>
+    <linearGradient id="ink" x2=".27" y2="1">
+      <stop stop-color="#242429"/><stop offset="1" stop-color="#0d0e11"/>
+    </linearGradient>
+    <linearGradient id="optic" x1=".06" y1=".09" x2=".84" y2="1">
+      <stop stop-color="#239392"/><stop offset=".35" stop-color="#08373e"/><stop offset=".65" stop-color="#041723"/><stop offset="1" stop-color="#104e80"/>
+    </linearGradient>
+    <radialGradient id="pupil">
+      <stop stop-color="#050c13"/><stop offset=".6" stop-color="#050c13" stop-opacity=".78"/><stop offset="1" stop-color="#050c13" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="104" y="113" width="70" height="39" rx="14" fill="#f03923"/>
+  <path fill="url(#ink)" d="M106 139H406A50 50 0 0 1 456 189V343A50 50 0 0 1 406 393H205Q190 393 190 378V232H235Q239 232 239 228V189Q239 185 235 185H92Q88 185 88 189V228Q88 232 92 232H137V378Q137 393 122 393H106A50 50 0 0 1 56 343V189A50 50 0 0 1 106 139Z"/>
+  <circle cx="337" cy="266" r="91" fill="#fff5da"/>
+  <circle cx="337" cy="266" r="71" fill="url(#optic)"/>
+  <circle cx="337" cy="266" r="71" fill="url(#pupil)"/>
+  <path d="M289 253A50 50 0 0 1 329 217" fill="none" stroke="#73f1df" stroke-linecap="round" stroke-width="13"/>
+</svg>
   </g>
 </svg>

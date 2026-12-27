@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="album_favorites">お気に入り</string>
+    <string name="all_cameras">すべてのカメラ</string>
+    <string name="no_favorites">写真のハートをタップすると、ここに表示されます。</string>
+    <string name="no_matches">条件に合う写真がありません。</string>
+    <string name="reset_filters">絞り込みを解除</string>
+    <string name="photo_original">オリジナル</string>
+    <string name="has_original">原画付き</string>
+    <string name="compare_original">写真を長押しして比較 · 原画を見る</string>
+    <string name="show_finished">原画 · 仕上がりに戻る</string>
+    <string name="reuse_camera">このカメラで撮る</string>
+    <string name="share_finished">仕上がりを共有</string>
+    <string name="delete_finished">仕上がりだけ削除して原画を残す</string>
+    <string name="delete_original">原画だけ削除して仕上がりを残す</string>
+    <string name="delete_single_original">原画を削除</string>
+    <string name="pin_camera">%1$s を先頭に固定</string>
+    <string name="unpin_camera">%1$s の固定を解除</string>
+    <string name="camera_pinned">%1$s を固定しました</string>
+    <string name="camera_unpinned">%1$s の固定を解除しました</string>
+    <string name="gallery_photos_tab">写真</string>
+    <string name="gallery_videos_tab">8mm 動画</string>
+    <string name="gallery_videos_empty">8mm レトロ動画はまだありません\n上部の 8mm で撮影するか、動画をインポートして変換できます</string>
+    <string name="gallery_delete_video_confirm">この 8mm 動画を端末から完全に削除しますか？</string>
+    <string name="gallery_delete_selected_confirm">選択した %1$d 件を端末から完全に削除しますか？</string>
+    <string name="gallery_video_cell_description">8mm 動画、%1$s</string>
+    <string name="gallery_share_video_title">8mm レトロ動画を共有</string>
+    <string name="gallery_open_movies_hint">ギャラリーの Movies/PhyToy を開いてください</string>
+    <string name="gallery_tab_selected">選択中</string>
+    <string name="gallery_tab_unselected">未選択</string>
+    <string name="focus_mode_auto_hint">オートフォーカス AF</string>
+    <string name="focus_mode_distant_hint">遠景 1m–∞ · トイカメラのパンフォーカス</string>
+    <string name="focus_mode_macro_hint">マクロ 4cm · 被写体に近づいてピント合わせ</string>
+    <string name="sample_lightbox_hint">長押しで元画像と比較 · スワイプでシーン切替</string>
+    <string name="settings_retro_display">レトロ液晶ステータスバー</string>
+    <string name="settings_retro_display_hint">ファインダー上部に電池残量・残り枚数・画質を表示</string>
+</resources>

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="album_favorites">รายการโปรด</string>
+    <string name="all_cameras">กล้องทั้งหมด</string>
+    <string name="no_favorites">แตะหัวใจบนรูปเพื่อดูรูปนั้นที่นี่</string>
+    <string name="no_matches">ไม่มีรูปที่ตรงกับตัวกรอง</string>
+    <string name="reset_filters">ล้างตัวกรอง</string>
+    <string name="photo_original">ต้นฉบับ</string>
+    <string name="has_original">มีต้นฉบับ</string>
+    <string name="compare_original">กดรูปค้างเพื่อเปรียบเทียบ · ดูต้นฉบับ</string>
+    <string name="show_finished">ต้นฉบับ · ดูรูปที่แต่ง</string>
+    <string name="reuse_camera">ใช้กล้องนี้ถ่าย</string>
+    <string name="share_finished">แชร์รูปที่แต่ง</string>
+    <string name="delete_finished">ลบรูปที่แต่งและเก็บต้นฉบับ</string>
+    <string name="delete_original">ลบต้นฉบับและเก็บรูปที่แต่ง</string>
+    <string name="delete_single_original">ลบต้นฉบับ</string>
+    <string name="pin_camera">ปักหมุด %1$s</string>
+    <string name="unpin_camera">เลิกปักหมุด %1$s</string>
+    <string name="camera_pinned">ปักหมุด %1$s แล้ว</string>
+    <string name="camera_unpinned">เลิกปักหมุด %1$s แล้ว</string>
+    <string name="gallery_photos_tab">รูปภาพ</string>
+    <string name="gallery_videos_tab">วิดีโอ 8mm</string>
+    <string name="gallery_videos_empty">ยังไม่มีคลิป 8mm\nแตะ 8mm เพื่อถ่ายสด หรือนำเข้าเพื่อแปลงวิดีโอ</string>
+    <string name="gallery_delete_video_confirm">ลบวิดีโอ 8mm นี้ออกจากอุปกรณ์อย่างถาวรหรือไม่?</string>
+    <string name="gallery_delete_selected_confirm">ลบ %1$d รายการที่เลือกออกจากอุปกรณ์อย่างถาวรหรือไม่?</string>
+    <string name="gallery_video_cell_description">วิดีโอ 8mm, %1$s</string>
+    <string name="gallery_share_video_title">แชร์วิดีโอ 8mm</string>
+    <string name="gallery_open_movies_hint">เปิด Movies/PhyToy ในแกลเลอรี</string>
+    <string name="gallery_tab_selected">เลือกแล้ว</string>
+    <string name="gallery_tab_unselected">ไม่ได้เลือก</string>
+    <string name="focus_mode_auto_hint">โฟกัสอัตโนมัติ (AF)</string>
+    <string name="focus_mode_distant_hint">1m–∞ · โฟกัสระยะไกลคงที่</string>
+    <string name="focus_mode_macro_hint">มาโคร 4 ซม. · ขยับเข้าใกล้เพื่อหาโฟกัส</string>
+    <string name="sample_lightbox_hint">กดค้างเพื่อเทียบภาพต้นฉบับ · ปัดเพื่อเปลี่ยนฉาก</string>
+    <string name="settings_retro_display">แถบสถานะ LCD ย้อนยุค</string>
+    <string name="settings_retro_display_hint">แสดงแบตเตอรี่ จำนวนภาพที่เหลือ และคุณภาพเหนือช่องมองภาพ</string>
+</resources>

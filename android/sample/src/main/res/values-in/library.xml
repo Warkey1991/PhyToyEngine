@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="album_favorites">Favorit</string>
+    <string name="all_cameras">Semua kamera</string>
+    <string name="no_favorites">Ketuk hati pada foto untuk melihatnya di sini.</string>
+    <string name="no_matches">Tidak ada foto yang cocok dengan filter.</string>
+    <string name="reset_filters">Hapus filter</string>
+    <string name="photo_original">Asli</string>
+    <string name="has_original">+ Asli</string>
+    <string name="compare_original">Tahan foto untuk membandingkan · Lihat asli</string>
+    <string name="show_finished">Asli · Lihat hasil</string>
+    <string name="reuse_camera">Pakai kamera ini</string>
+    <string name="share_finished">Bagikan hasil</string>
+    <string name="delete_finished">Hapus hasil dan simpan yang asli</string>
+    <string name="delete_original">Hapus yang asli dan simpan hasil</string>
+    <string name="delete_single_original">Hapus foto asli</string>
+    <string name="pin_camera">Sematkan %1$s</string>
+    <string name="unpin_camera">Lepas sematan %1$s</string>
+    <string name="camera_pinned">%1$s disematkan</string>
+    <string name="camera_unpinned">Sematan %1$s dilepas</string>
+    <string name="gallery_photos_tab">Foto</string>
+    <string name="gallery_videos_tab">Video 8mm</string>
+    <string name="gallery_videos_empty">Belum ada klip 8mm\nKetuk 8mm untuk merekam atau Impor untuk mengonversi video</string>
+    <string name="gallery_delete_video_confirm">Hapus permanen video 8mm ini dari penyimpanan perangkat?</string>
+    <string name="gallery_delete_selected_confirm">Hapus permanen %1$d item terpilih dari penyimpanan perangkat?</string>
+    <string name="gallery_video_cell_description">Video 8mm, %1$s</string>
+    <string name="gallery_share_video_title">Bagikan Video 8mm</string>
+    <string name="gallery_open_movies_hint">Buka Movies/PhyToy di Galeri</string>
+    <string name="gallery_tab_selected">Dipilih</string>
+    <string name="gallery_tab_unselected">Tidak dipilih</string>
+    <string name="focus_mode_auto_hint">Fokus otomatis (AF)</string>
+    <string name="focus_mode_distant_hint">1m–∞ · Fokus jarak jauh tetap</string>
+    <string name="focus_mode_macro_hint">Makro 4cm · Dekatkan subjek untuk fokus</string>
+    <string name="sample_lightbox_hint">Tahan untuk foto asli · Geser untuk ganti adegan</string>
+    <string name="settings_retro_display">Bilah status LCD retro</string>
+    <string name="settings_retro_display_hint">Tampilkan baterai, sisa foto, dan kualitas di atas jendela bidik</string>
+</resources>

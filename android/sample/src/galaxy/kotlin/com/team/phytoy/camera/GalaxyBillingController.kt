@@ -29,57 +29,65 @@ internal class GalaxyBillingController(
     private val session = GalaxyBillingSession(BuildConfig.GALAXY_BILLING_CONFIGURED,
         object : GalaxyStore {
             override fun products(ids: Set<String>, done: (GalaxyReply<List<BillingProduct>>) -> Unit) {
-                helper.getProductsDetails(ids.joinToString(",")) { error, details ->
-                    Log.i("PhyToyBilling", "Galaxy catalog code=${error.errorCode} requested=${ids.sorted()}")
-                    if (error.errorCode != IapHelper.IAP_ERROR_NONE) done(failure(error))
-                    else done(GalaxyReply(value = ids.map { id ->
-                        val product = details.orEmpty().firstOrNull { it.itemId == id }
-                        val eligible = product != null && product.type.equals("item", true) &&
-                            !product.itemPriceString.isNullOrBlank() && !product.currencyCode.isNullOrBlank()
-                        Log.i("PhyToyBilling", "Galaxy product=$id eligible=$eligible price=${product?.itemPriceString.orEmpty()} currency=${product?.currencyCode.orEmpty()}")
-                        val priceMicros = product?.takeIf { eligible }?.itemPrice
-                            ?.takeIf { it.isFinite() && it > 0.0 }
-                            ?.let { (it * 1_000_000.0).roundToLong() }
-                            ?.takeIf { it > 0L }
-                        BillingProduct(StyleProducts.styleForProduct(id), id,
-                            formattedPrice = product?.itemPriceString?.takeIf { eligible },
-                            currencyCode = product?.currencyCode?.takeIf { eligible },
-                            priceAmountMicros = priceMicros,
-                            eligible = eligible)
-                    }))
-                }
+                runCatching {
+                    helper.getProductsDetails(ids.joinToString(",")) { error, details ->
+                        Log.i("PhyToyBilling", "Galaxy catalog code=${error.errorCode} requested=${ids.sorted()}")
+                        if (error.errorCode != IapHelper.IAP_ERROR_NONE) done(failure(error))
+                        else done(GalaxyReply(value = ids.map { id ->
+                            val product = details.orEmpty().firstOrNull { it.itemId == id }
+                            val eligible = product != null && product.type.equals("item", true) &&
+                                !product.itemPriceString.isNullOrBlank() && !product.currencyCode.isNullOrBlank()
+                            Log.i("PhyToyBilling", "Galaxy product=$id eligible=$eligible price=${product?.itemPriceString.orEmpty()} currency=${product?.currencyCode.orEmpty()}")
+                            val priceMicros = product?.takeIf { eligible }?.itemPrice
+                                ?.takeIf { it.isFinite() && it > 0.0 }
+                                ?.let { (it * 1_000_000.0).roundToLong() }
+                                ?.takeIf { it > 0L }
+                            BillingProduct(StyleProducts.styleForProduct(id), id,
+                                formattedPrice = product?.itemPriceString?.takeIf { eligible },
+                                currencyCode = product?.currencyCode?.takeIf { eligible },
+                                priceAmountMicros = priceMicros,
+                                eligible = eligible)
+                        }))
+                    }
+                }.onFailure { done(GalaxyReply(error = BillingError.UNAVAILABLE)) }
             }
             override fun owned(done: (GalaxyReply<List<GalaxyUnlock>>) -> Unit) {
-                val sent = helper.getOwnedList(HelperDefine.PRODUCT_TYPE_ITEM) { error, owned ->
-                    if (error.errorCode != IapHelper.IAP_ERROR_NONE) done(failure(error))
-                    else done(GalaxyReply(value = owned.orEmpty().filter { it.type.equals("item", true) }
-                        .map { GalaxyUnlock(it.purchaseId.orEmpty(), it.itemId.orEmpty(), it.paymentId.orEmpty()) }))
-                }
+                val sent = runCatching {
+                    helper.getOwnedList(HelperDefine.PRODUCT_TYPE_ITEM) { error, owned ->
+                        if (error.errorCode != IapHelper.IAP_ERROR_NONE) done(failure(error))
+                        else done(GalaxyReply(value = owned.orEmpty().filter { it.type.equals("item", true) }
+                            .map { GalaxyUnlock(it.purchaseId.orEmpty(), it.itemId.orEmpty(), it.paymentId.orEmpty()) }))
+                    }
+                }.getOrDefault(false)
                 if (!sent) done(GalaxyReply(error = BillingError.UNAVAILABLE))
             }
             override fun pay(id: String, done: (GalaxyReply<GalaxyPayment>) -> Unit) {
-                val sent = helper.startPayment(id) { error, purchase ->
-                    when (error.errorCode) {
-                        IapHelper.IAP_PAYMENT_IS_CANCELED -> done(GalaxyReply(GalaxyPayment.Canceled))
-                        IapHelper.IAP_ERROR_ALREADY_PURCHASED -> done(GalaxyReply(GalaxyPayment.AlreadyOwned))
-                        IapHelper.IAP_ERROR_NONE -> {
-                            if (purchase == null || !purchase.type.equals("item", true))
-                                done(GalaxyReply(error = BillingError.VERIFICATION_FAILED))
-                            else done(GalaxyReply(GalaxyPayment.Paid(GalaxyUnlock(
-                                purchase.purchaseId.orEmpty(), purchase.itemId.orEmpty(), purchase.paymentId.orEmpty()))))
+                val sent = runCatching {
+                    helper.startPayment(id) { error, purchase ->
+                        when (error.errorCode) {
+                            IapHelper.IAP_PAYMENT_IS_CANCELED -> done(GalaxyReply(GalaxyPayment.Canceled))
+                            IapHelper.IAP_ERROR_ALREADY_PURCHASED -> done(GalaxyReply(GalaxyPayment.AlreadyOwned))
+                            IapHelper.IAP_ERROR_NONE -> {
+                                if (purchase == null || !purchase.type.equals("item", true))
+                                    done(GalaxyReply(error = BillingError.VERIFICATION_FAILED))
+                                else done(GalaxyReply(GalaxyPayment.Paid(GalaxyUnlock(
+                                    purchase.purchaseId.orEmpty(), purchase.itemId.orEmpty(), purchase.paymentId.orEmpty()))))
+                            }
+                            else -> done(failure(error))
                         }
-                        else -> done(failure(error))
                     }
-                }
+                }.getOrDefault(false)
                 if (!sent) done(GalaxyReply(error = BillingError.PURCHASE_FAILED))
             }
             override fun acknowledge(purchaseId: String, done: (GalaxyReply<Boolean>) -> Unit) {
-                val sent = helper.acknowledgePurchases(purchaseId) { error, acknowledgements ->
-                    if (error.errorCode != IapHelper.IAP_ERROR_NONE) done(failure(error))
-                    else done(GalaxyReply(value = acknowledgements.orEmpty().any {
-                        it.purchaseId == purchaseId && it.statusCode in setOf(0, 4)
-                    }))
-                }
+                val sent = runCatching {
+                    helper.acknowledgePurchases(purchaseId) { error, acknowledgements ->
+                        if (error.errorCode != IapHelper.IAP_ERROR_NONE) done(failure(error))
+                        else done(GalaxyReply(value = acknowledgements.orEmpty().any {
+                            it.purchaseId == purchaseId && it.statusCode in setOf(0, 4)
+                        }))
+                    }
+                }.getOrDefault(false)
                 if (!sent) done(GalaxyReply(error = BillingError.ACKNOWLEDGEMENT_FAILED))
             }
         }, object : GalaxyReceiptStore {

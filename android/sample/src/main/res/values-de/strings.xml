@@ -36,7 +36,7 @@
     <string name="camera_first_use_done">Verstanden</string>
     <string name="camera_first_use_hint">Zum Fokussieren auf den Sucher tippen. Für die Helligkeit nach oben oder unten wischen. Für genaue Einstellungen auf EV oder Zoom tippen.</string>
     <string name="camera_gallery_action">Fotos ansehen</string>
-    <string name="camera_header_description">ToviCam. Aktueller Stil: %1$s</string>
+    <string name="camera_header_description">Tovi Camera. Aktueller Stil: %1$s</string>
     <string name="camera_overheated">Dein Gerät ist zu warm. Abkühlen lassen; der Sucher startet automatisch wieder.</string>
     <string name="camera_preview_stalled">Sucher aktualisiert sich nicht mehr. Kamera zum Fortfahren neu starten.</string>
     <string name="camera_preview_style">Kostenlose Live-Vorschau · Zum Speichern freischalten</string>
@@ -149,7 +149,7 @@
     <string name="metrics_waiting">No engine frames yet</string>
     <string name="no_photo_yet">Nach der ersten Aufnahme erscheint dein Foto hier</string>
     <string name="permission_allow_camera">Kamera erlauben</string>
-    <string name="permission_camera_body">ToviCam verwendet die Kamera für den Sucher und deine Aufnahmen. Bilder werden auf dem Gerät verarbeitet und unter Pictures/PhyToy gespeichert.</string>
+    <string name="permission_camera_body">Tovi Camera verwendet die Kamera für den Sucher und deine Aufnahmen. Bilder werden auf dem Gerät verarbeitet und unter Pictures/PhyToy gespeichert.</string>
     <string name="permission_camera_title">Kamera aktivieren</string>
     <string name="permission_continue">Weiter</string>
     <string name="permission_not_now">Nicht jetzt</string>
@@ -179,12 +179,12 @@
     <string name="photo_zoom_reset">Foto einpassen</string>
     <string name="photo_zoom_state">%1$.1f-facher Zoom</string>
     <string name="preparing_capture">Fokus und Belichtung werden gesperrt…</string>
-    <string name="privacy_channel_body">Aktualisiert: 6. Oktober 2026\n\nDer Kamerazugriff dient dem Sucher im Vordergrund und den Fotos, die du selbst aufnimmst. Bilder werden auf deinem Gerät verarbeitet. Temporäre Bilder werden beim Sitzungsende freigegeben. Die App fordert weder Standort- noch Mikrofonzugriff an.\n\nFotos liegen unter Pictures/PhyToy. JPEG-Metadaten enthalten Aufnahmezeit, Belichtung und Kamerastil, jedoch keine hinzugefügten Standortdaten. Fotos können in der App oder Systemgalerie gelöscht werden. Eine Deinstallation löscht gespeicherte Fotos nicht. Beim Teilen wird nur das ausgewählte Foto an die von dir gewählte App übergeben.\n\nKameraeinstellungen, Berechtigungsstatus, Fotoindex und geschützte Kaufbelege werden privat auf deinem Gerät gespeichert. Das Löschen des App-Speichers entfernt diese lokalen Daten. Käufe lassen sich im ursprünglichen Store mit demselben %2$s wiederherstellen. Käufe verschiedener Stores werden nicht automatisch übertragen.\n\nKäufe und Wiederherstellung erfolgen über %1$s und benötigen eine Netzwerkverbindung. Der Store verarbeitet Zahlungen nach seinen Bedingungen und Datenschutzregeln; ToviCam erhält keine Kartendaten. Die Galaxy Store-Version sendet zusätzlich die Kaufkennung zur Prüfung an Samsung. Die App hat kein eigenes Konto, keine Werbung, Foto-Uploads oder Analysefunktionen des Anbieters. Zahlungs-SDKs können eigene Servicediagnosedaten verarbeiten. Lokale Diagnoseprotokolle werden von der App nicht automatisch hochgeladen.\n\nKameraberechtigungen lassen sich unter Android-Einstellungen → Apps → ToviCam → Berechtigungen widerrufen. Supportnachrichten werden nur über deine gewählte E-Mail-App gesendet, wenn du uns selbst kontaktierst.</string>
+    <string name="privacy_channel_body">Aktualisiert: 6. Oktober 2026\n\nDer Kamerazugriff dient dem Sucher im Vordergrund und den Fotos, die du selbst aufnimmst. Bilder werden auf deinem Gerät verarbeitet. Temporäre Bilder werden beim Sitzungsende freigegeben. Die App fordert weder Standort- noch Mikrofonzugriff an.\n\nFotos liegen unter Pictures/PhyToy. JPEG-Metadaten enthalten Aufnahmezeit, Belichtung und Kamerastil, jedoch keine hinzugefügten Standortdaten. Fotos können in der App oder Systemgalerie gelöscht werden. Eine Deinstallation löscht gespeicherte Fotos nicht. Beim Teilen wird nur das ausgewählte Foto an die von dir gewählte App übergeben.\n\nKameraeinstellungen, Berechtigungsstatus, Fotoindex und geschützte Kaufbelege werden privat auf deinem Gerät gespeichert. Das Löschen des App-Speichers entfernt diese lokalen Daten. Käufe lassen sich im ursprünglichen Store mit demselben %2$s wiederherstellen. Käufe verschiedener Stores werden nicht automatisch übertragen.\n\nKäufe und Wiederherstellung erfolgen über %1$s und benötigen eine Netzwerkverbindung. Der Store verarbeitet Zahlungen nach seinen Bedingungen und Datenschutzregeln; Tovi Camera erhält keine Kartendaten. Die Galaxy Store-Version sendet zusätzlich die Kaufkennung zur Prüfung an Samsung. Die App hat kein eigenes Konto, keine Werbung, Foto-Uploads oder Analysefunktionen des Anbieters. Zahlungs-SDKs können eigene Servicediagnosedaten verarbeiten. Lokale Diagnoseprotokolle werden von der App nicht automatisch hochgeladen.\n\nKameraberechtigungen lassen sich unter Android-Einstellungen → Apps → Tovi Camera → Berechtigungen widerrufen. Supportnachrichten werden nur über deine gewählte E-Mail-App gesendet, wenn du uns selbst kontaktierst.</string>
     <string name="processing_photo">%1$s wird entwickelt…</string>
     <string name="product_about_title">Kamera- und Aufnahmeanleitung</string>
-    <string name="product_info_body">Sechs Kamerastile, direkt auf deinem Gerät verarbeitet. DH 2++ in Farbe und Schwarzweiß sind kostenlos. Die anderen vier Kameras sind jeweils einmalig kaufbar; ihre Live-Vorschau lässt sich vor dem Freischalten testen.\n\nZum Fokussieren auf den Sucher tippen. Für die Belichtung vertikal wischen und zum Zoomen zwei Finger verwenden. Fotos werden unter Pictures/PhyToy gespeichert; über das Vorschaubild öffnest du die Fotoliste. In den Einstellungen wählst du Bildqualität, Bildraster, Aufnahmefeedback und die Kontrolle nach jeder Aufnahme.\n\nVorschau und Fotos verwenden dieselbe Bildverarbeitung. Auflösung, Sensorverarbeitung und zufälliges Rauschen können leicht abweichen. Bei Wärme passt sich die Vorschaugeschwindigkeit für einen stabilen Betrieb an.\n\nDie Kamerastile sind eigenständige Interpretationen, keine zertifizierten Nachbildungen und nicht von Kameraherstellern bestätigt.\n\nEngine und App: MIT-Lizenz. Keine Beispielfotos von Websites Dritter enthalten.</string>
+    <string name="product_info_body">Zum Fokussieren auf den Sucher tippen. Für die Belichtung vertikal wischen und zum Zoomen zwei Finger verwenden. Fotos werden unter Pictures/PhyToy gespeichert; über das Vorschaubild öffnest du die Fotoliste. In den Einstellungen wählst du Bildqualität, Bildraster, Aufnahmefeedback und die Kontrolle nach jeder Aufnahme.\n\nVorschau und Fotos verwenden dieselbe Bildverarbeitung. Auflösung, Sensorverarbeitung und zufälliges Rauschen können leicht abweichen. Bei Wärme passt sich die Vorschaugeschwindigkeit für einen stabilen Betrieb an.\n\nDie Kamerastile sind eigenständige Interpretationen, keine zertifizierten Nachbildungen und nicht von Kameraherstellern bestätigt.\n\nEngine und App: MIT-Lizenz. Keine Beispielfotos von Websites Dritter enthalten.</string>
     <string name="product_info_close">Schließen</string>
-    <string name="product_info_title">ToviCam · %1$s</string>
+    <string name="product_info_title">Tovi Camera · %1$s</string>
     <string name="product_licenses_title">Open-Source-Lizenzen</string>
     <string name="product_privacy_title">Datenschutz</string>
     <string name="product_wordmark">Tovi Camera</string>
@@ -242,7 +242,7 @@
     <string name="review_photo_description">Foto im Stil %1$s gespeichert, %2$d × %3$d Pixel</string>
     <string name="review_position">%1$d / %2$d</string>
     <string name="review_saved_details">%1$s · %2$d × %3$d · Gespeichert</string>
-    <string name="settings_about">Über ToviCam</string>
+    <string name="settings_about">Über Tovi Camera</string>
     <string name="settings_about_hint">Kameraanleitung und App-Informationen lesen.</string>
     <string name="settings_about_short">Kameraanleitung und App-Informationen</string>
     <string name="settings_back">Zurück</string>

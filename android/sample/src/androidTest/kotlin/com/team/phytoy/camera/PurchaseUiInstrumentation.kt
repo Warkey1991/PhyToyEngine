@@ -16,23 +16,51 @@ import org.json.JSONObject
 
 /** Test APK only: drives native purchase views using snapshots; never enters either store's checkout. */
 class PurchaseUiInstrumentation : Instrumentation() {
-    override fun onCreate(arguments: Bundle?) { super.onCreate(arguments); start() }
+    private var storePreview = false
+    private var libraryTest = false
+    private var captureStress = false
+    override fun onCreate(arguments: Bundle?) {
+        super.onCreate(arguments)
+        storePreview = arguments?.getString("storePreview") == "true"
+        libraryTest = arguments?.getString("libraryTest") == "true"
+        captureStress = arguments?.getString("captureStress") == "true"
+        start()
+    }
     override fun onStart() {
         val result = Bundle()
         var activity: Activity? = null
         try {
+            if (captureStress) {
+                val report = MultiChipsetCaptureStressTest(this).run()
+                result.putString("stream", report.toString())
+                finish(Activity.RESULT_OK, result)
+                return
+            }
             check(Build.MODEL.contains("sdk_gphone") || Build.FINGERPRINT.contains("generic")) {
                 "UI fixture is restricted to a dedicated emulator"
             }
             val host = startActivitySync(Intent(targetContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             activity = host
+            if (libraryTest) {
+                LibraryUiTest(this, host).run()
+                result.putString("stream", "Library regression passed")
+                finish(Activity.RESULT_OK, result)
+                return
+            }
+            if (storePreview) {
+                StorePreview(this, host).capture()
+                result.putString("stream", "Store previews rendered")
+                finish(Activity.RESULT_OK, result)
+                return
+            }
             val all = StyleProducts.ALL_CAMERAS_PRODUCT_ID
             val digital = "camera_digital_01"
             var purchasedId: String? = null
             lateinit var overlay: CameraPurchaseOverlay
             val ready = BillingSnapshot(BillingConnection.READY,
                 StyleProducts.emptyProducts().mapValues { (id, product) ->
-                    product.copy(formattedPrice = if (id == all) "€19,99" else "€5,99", currencyCode = "EUR", eligible = true)
+                    product.copy(formattedPrice = if (id == all) "€19,99" else "€5,99", currencyCode = "EUR",
+                        priceAmountMicros = if (id == all) 19_990_000L else 5_990_000L, eligible = true)
                 }, verificationConfigured = true)
             runOnMainSync {
                 val root = FrameLayout(host)
@@ -125,7 +153,24 @@ class PurchaseUiInstrumentation : Instrumentation() {
                 overlay.update(CameraPurchaseUi())
                 check(!buy().isEnabled)
                 check(!buy().text.contains("19.99") && !buy().text.contains("5.99"))
+                check(overlay.findViewById<View>(R.id.purchase_retry).visibility == View.GONE)
+                check(overlay.findViewById<View>(R.id.purchase_preview).isShown)
+                overlay.update(CameraPurchaseUi(BillingSnapshot(verificationConfigured = true)))
                 check(overlay.findViewById<View>(R.id.purchase_retry).visibility == View.VISIBLE)
+            }
+            checkUi("feature offers preserve their origin and only show lifetime") {
+                for (origin in listOf(PurchaseSource.ORIGINAL, PurchaseSource.DARKROOM, PurchaseSource.VIDEO, PurchaseSource.OVERVIEW)) {
+                    overlay.show(CameraStyle.DIGITAL_01, CameraPurchaseUi(ready), origin)
+                    check(overlay.source == origin)
+                    check(overlay.findViewById<View>(R.id.purchase_plan_single).visibility == View.GONE)
+                    assertLabel("€19,99")
+                    check(overlay.findViewById<Button>(R.id.purchase_preview).text == host.getString(R.string.purchase_back))
+                }
+            }
+            checkUi("recording limit has a free fallback independent of photo trials") {
+                overlay.show(CameraStyle.DIGITAL_01, CameraPurchaseUi(ready), PurchaseSource.RECORDING)
+                check(overlay.findViewById<Button>(R.id.purchase_preview).text == host.getString(R.string.free_camera))
+                check(overlay.findViewById<View>(R.id.purchase_plan_single).visibility == View.VISIBLE)
             }
             checkUi("all camera detail pages and wrapping") {
                 for (style in CameraStyle.entries) {
@@ -156,7 +201,7 @@ class PurchaseUiInstrumentation : Instrumentation() {
                 .put("checks", org.json.JSONArray(checks)).put("realPaymentTested", false).toString())
             finish(Activity.RESULT_OK, result)
         } catch (failure: Throwable) {
-            result.putString("stream", "Purchase UI validation failed: ${failure.stackTraceToString()}")
+            result.putString("stream", "UI validation failed: ${failure.stackTraceToString()}")
             finish(Activity.RESULT_CANCELED, result)
         } finally { activity?.let { host -> runOnMainSync { host.finish() } } }
     }

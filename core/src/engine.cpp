@@ -382,6 +382,17 @@ uint32_t pte_engine_supports_ahardware_buffer_input(pte_engine_t* engine) {
     return status == PTE_STATUS_OK ? 1U : 0U;
 }
 
+uint64_t pte_engine_max_vulkan_frame_pixels(pte_engine_t* engine) {
+    if (engine == nullptr) return 0U;
+    uint64_t pixels = 0U;
+    with_locked_engine(*engine, "unknown Vulkan limit query error", [&]() {
+        if (!engine->vulkan) engine->vulkan = std::make_unique<phytoy::VulkanBackend>();
+        pixels = engine->vulkan->max_frame_pixels();
+        return PTE_STATUS_OK;
+    });
+    return pixels;
+}
+
 pte_status_t pte_engine_forget_ahardware_buffer(
     pte_engine_t* engine,
     AHardwareBuffer* buffer) {

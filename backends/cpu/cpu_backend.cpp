@@ -5,13 +5,55 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <limits>
+#include <mutex>
 #include <numbers>
 #include <stdexcept>
+#include <thread>
 #include <vector>
 
 namespace phytoy {
 namespace {
+
+template <typename Fn>
+void parallel_rows(uint32_t width, uint32_t height, Fn&& fn) {
+    const uint32_t hw = std::thread::hardware_concurrency();
+    const uint32_t workers = (height >= 64U && static_cast<uint64_t>(width) * height >= 32'768ULL && hw > 1U)
+        ? std::min<uint32_t>(hw, 4U)
+        : 1U;
+    if (workers <= 1U) {
+        fn(0U, height);
+        return;
+    }
+    std::vector<std::thread> threads;
+    threads.reserve(workers - 1U);
+    std::mutex error_mutex;
+    std::exception_ptr first_error;
+    for (uint32_t t = 0U; t < workers; ++t) {
+        const uint32_t y_begin = static_cast<uint32_t>((static_cast<uint64_t>(height) * t) / workers);
+        const uint32_t y_end = static_cast<uint32_t>((static_cast<uint64_t>(height) * (t + 1U)) / workers);
+        if (t + 1U == workers) {
+            try {
+                fn(y_begin, y_end);
+            } catch (...) {
+                std::lock_guard lock(error_mutex);
+                if (!first_error) first_error = std::current_exception();
+            }
+        } else {
+            threads.emplace_back([&, y_begin, y_end] {
+                try {
+                    fn(y_begin, y_end);
+                } catch (...) {
+                    std::lock_guard lock(error_mutex);
+                    if (!first_error) first_error = std::current_exception();
+                }
+            });
+        }
+    }
+    for (auto& thread : threads) thread.join();
+    if (first_error) std::rethrow_exception(first_error);
+}
 
 constexpr std::array<float, 9> SRGB_TO_REC2020{
     0.62750375F, 0.32927542F, 0.04330266F,
@@ -108,25 +150,27 @@ int cfa_channel(const std::string& pattern, uint32_t x, uint32_t y) {
 Image demosaic_bilinear(const Image& raw, const std::string& cfa) {
     if (raw.channels != 1U) throw std::runtime_error("demosaic input must have one channel");
     Image output(raw.width, raw.height, 3U);
-    for (uint32_t y = 0; y < raw.height; ++y) {
-        for (uint32_t x = 0; x < raw.width; ++x) {
-            for (int channel = 0; channel < 3; ++channel) {
-                float numerator = 0.0F;
-                float denominator = 0.0F;
-                for (int ky = -1; ky <= 1; ++ky) {
-                    for (int kx = -1; kx <= 1; ++kx) {
-                        const int sx = mirror_index(static_cast<int>(x) + kx, static_cast<int>(raw.width));
-                        const int sy = mirror_index(static_cast<int>(y) + ky, static_cast<int>(raw.height));
-                        if (cfa_channel(cfa, static_cast<uint32_t>(sx), static_cast<uint32_t>(sy)) != channel) continue;
-                        const float weight = BILINEAR_KERNEL[static_cast<size_t>(ky + 1) * 3U + static_cast<size_t>(kx + 1)];
-                        numerator += raw.at(static_cast<uint32_t>(sx), static_cast<uint32_t>(sy)) * weight;
-                        denominator += weight;
+    parallel_rows(raw.width, raw.height, [&](uint32_t y_begin, uint32_t y_end) {
+        for (uint32_t y = y_begin; y < y_end; ++y) {
+            for (uint32_t x = 0; x < raw.width; ++x) {
+                for (int channel = 0; channel < 3; ++channel) {
+                    float numerator = 0.0F;
+                    float denominator = 0.0F;
+                    for (int ky = -1; ky <= 1; ++ky) {
+                        for (int kx = -1; kx <= 1; ++kx) {
+                            const int sx = mirror_index(static_cast<int>(x) + kx, static_cast<int>(raw.width));
+                            const int sy = mirror_index(static_cast<int>(y) + ky, static_cast<int>(raw.height));
+                            if (cfa_channel(cfa, static_cast<uint32_t>(sx), static_cast<uint32_t>(sy)) != channel) continue;
+                            const float weight = BILINEAR_KERNEL[static_cast<size_t>(ky + 1) * 3U + static_cast<size_t>(kx + 1)];
+                            numerator += raw.at(static_cast<uint32_t>(sx), static_cast<uint32_t>(sy)) * weight;
+                            denominator += weight;
+                        }
                     }
+                    output.at(x, y, static_cast<uint32_t>(channel)) = numerator / std::max(denominator, 1.0e-12F);
                 }
-                output.at(x, y, static_cast<uint32_t>(channel)) = numerator / std::max(denominator, 1.0e-12F);
             }
         }
-    }
+    });
     return output;
 }
 
@@ -238,23 +282,25 @@ Image warp_optics(const Image& source, const OpticsProfile& optics) {
     const float width = static_cast<float>(source.width);
     const float height = static_cast<float>(source.height);
     const float safe_scale = distortion_safe_scale(optics);
-    for (uint32_t y = 0; y < source.height; ++y) {
-        for (uint32_t x = 0; x < source.width; ++x) {
-            const float xn = (((static_cast<float>(x) + 0.5F) / width) * 2.0F - 1.0F) * safe_scale;
-            const float yn = (((static_cast<float>(y) + 0.5F) / height) * 2.0F - 1.0F) * safe_scale;
-            const float r2 = xn * xn + yn * yn;
-            const float radial = 1.0F + optics.distortion[0] * r2 + optics.distortion[1] * r2 * r2;
-            const float xb = xn * radial + 2.0F * optics.distortion[2] * xn * yn +
-                             optics.distortion[3] * (r2 + 2.0F * xn * xn);
-            const float yb = yn * radial + optics.distortion[2] * (r2 + 2.0F * yn * yn) +
-                             2.0F * optics.distortion[3] * xn * yn;
-            for (uint32_t c = 0; c < 3U; ++c) {
-                const float sx = ((xb * optics.ca_scale[c] + 1.0F) * 0.5F * width) - 0.5F;
-                const float sy = ((yb * optics.ca_scale[c] + 1.0F) * 0.5F * height) - 0.5F;
-                output.at(x, y, c) = sample_bilinear_reflect(source, sx, sy, c);
+    parallel_rows(source.width, source.height, [&](uint32_t y_begin, uint32_t y_end) {
+        for (uint32_t y = y_begin; y < y_end; ++y) {
+            for (uint32_t x = 0; x < source.width; ++x) {
+                const float xn = (((static_cast<float>(x) + 0.5F) / width) * 2.0F - 1.0F) * safe_scale;
+                const float yn = (((static_cast<float>(y) + 0.5F) / height) * 2.0F - 1.0F) * safe_scale;
+                const float r2 = xn * xn + yn * yn;
+                const float radial = 1.0F + optics.distortion[0] * r2 + optics.distortion[1] * r2 * r2;
+                const float xb = xn * radial + 2.0F * optics.distortion[2] * xn * yn +
+                                 optics.distortion[3] * (r2 + 2.0F * xn * xn);
+                const float yb = yn * radial + optics.distortion[2] * (r2 + 2.0F * yn * yn) +
+                                 2.0F * optics.distortion[3] * xn * yn;
+                for (uint32_t c = 0; c < 3U; ++c) {
+                    const float sx = ((xb * optics.ca_scale[c] + 1.0F) * 0.5F * width) - 0.5F;
+                    const float sy = ((yb * optics.ca_scale[c] + 1.0F) * 0.5F * height) - 0.5F;
+                    output.at(x, y, c) = sample_bilinear_reflect(source, sx, sy, c);
+                }
             }
         }
-    }
+    });
     return output;
 }
 
@@ -290,20 +336,22 @@ float convolve_kernel(const Image& source, uint32_t x, uint32_t y, uint32_t chan
 
 Image apply_spatial_psf(const Image& source, const OpticsProfile& optics) {
     Image output(source.width, source.height, 3U);
-    for (uint32_t y = 0; y < source.height; ++y) {
-        for (uint32_t x = 0; x < source.width; ++x) {
-            for (uint32_t c = 0; c < 3U; ++c) {
-                float weighted = 0.0F;
-                float weight_sum = 0.0F;
-                for (size_t basis = 0; basis < optics.psf_bases.size(); ++basis) {
-                    const float weight = sample_map(optics.psf_coefficients[basis * 3U + c], x, y, source.width, source.height);
-                    weighted += convolve_kernel(source, x, y, c, optics.psf_bases[basis]) * weight;
-                    weight_sum += weight;
+    parallel_rows(source.width, source.height, [&](uint32_t y_begin, uint32_t y_end) {
+        for (uint32_t y = y_begin; y < y_end; ++y) {
+            for (uint32_t x = 0; x < source.width; ++x) {
+                for (uint32_t c = 0; c < 3U; ++c) {
+                    float weighted = 0.0F;
+                    float weight_sum = 0.0F;
+                    for (size_t basis = 0; basis < optics.psf_bases.size(); ++basis) {
+                        const float weight = sample_map(optics.psf_coefficients[basis * 3U + c], x, y, source.width, source.height);
+                        weighted += convolve_kernel(source, x, y, c, optics.psf_bases[basis]) * weight;
+                        weight_sum += weight;
+                    }
+                    output.at(x, y, c) = weighted / std::max(weight_sum, 1.0e-12F);
                 }
-                output.at(x, y, c) = weighted / std::max(weight_sum, 1.0e-12F);
             }
         }
-    }
+    });
     return output;
 }
 
@@ -361,44 +409,49 @@ float poisson_sample(float lambda, uint64_t seed, uint64_t counter) {
 
 Image simulate_sensor(const Image& optical, const SensorProfile& sensor, uint64_t seed) {
     Image sensor_rgb = apply_matrix(optical, sensor.scene_to_sensor);
-    const size_t count = sensor_rgb.pixels.size();
-    for (size_t index = 0; index < count; ++index) {
-        float expected = std::max(sensor_rgb.pixels[index], 0.0F) * sensor.exposure_scale_e;
-        if (sensor.noise_enabled && sensor.prnu_sigma > 0.0F) {
-            expected *= std::max(1.0F + sensor.prnu_sigma * normal_sample(sensor.profile_seed, index + 11U), 0.0F);
-        }
-        sensor_rgb.pixels[index] = sensor.noise_enabled ? poisson_sample(expected, seed, index + 101U) : expected;
-    }
-
-    if (sensor.noise_enabled) {
-        for (uint32_t y = 0; y < sensor_rgb.height; ++y) {
-            const float row_noise = sensor.row_noise_e * normal_sample(seed ^ 0x524f57ULL, y + 1U);
+    parallel_rows(sensor_rgb.width, sensor_rgb.height, [&](uint32_t y_begin, uint32_t y_end) {
+        for (uint32_t y = y_begin; y < y_end; ++y) {
+            const float row_noise = sensor.noise_enabled
+                ? sensor.row_noise_e * normal_sample(seed ^ 0x524f57ULL, y + 1U)
+                : 0.0F;
             for (uint32_t x = 0; x < sensor_rgb.width; ++x) {
-                const float column_noise = sensor.column_noise_e * normal_sample(sensor.profile_seed ^ 0x434f4cULL, x + 1U);
+                const float column_noise = sensor.noise_enabled
+                    ? sensor.column_noise_e * normal_sample(sensor.profile_seed ^ 0x434f4cULL, x + 1U)
+                    : 0.0F;
                 for (uint32_t c = 0; c < 3U; ++c) {
                     const size_t index = (static_cast<size_t>(y) * sensor_rgb.width + x) * 3U + c;
-                    const float read_noise = sensor.read_noise_e * normal_sample(seed ^ 0x52454144ULL, index + 1U);
-                    const float dsnu = sensor.dsnu_e * normal_sample(sensor.profile_seed ^ 0x44534e55ULL, index + 1U);
-                    sensor_rgb.pixels[index] += row_noise + column_noise + read_noise + dsnu;
+                    float expected = std::max(sensor_rgb.pixels[index], 0.0F) * sensor.exposure_scale_e;
+                    if (sensor.noise_enabled && sensor.prnu_sigma > 0.0F) {
+                        expected *= std::max(1.0F + sensor.prnu_sigma * normal_sample(sensor.profile_seed, index + 11U), 0.0F);
+                    }
+                    float electrons = sensor.noise_enabled ? poisson_sample(expected, seed, index + 101U) : expected;
+                    if (sensor.noise_enabled) {
+                        const float read_noise = sensor.read_noise_e * normal_sample(seed ^ 0x52454144ULL, index + 1U);
+                        const float dsnu = sensor.dsnu_e * normal_sample(sensor.profile_seed ^ 0x44534e55ULL, index + 1U);
+                        electrons += row_noise + column_noise + read_noise + dsnu;
+                    }
+                    sensor_rgb.pixels[index] = electrons;
                 }
             }
         }
-    }
+    });
 
     Image dn(optical.width, optical.height, 1U);
-    for (uint32_t y = 0; y < optical.height; ++y) {
-        for (uint32_t x = 0; x < optical.width; ++x) {
-            const uint32_t channel = static_cast<uint32_t>(cfa_channel(sensor.cfa, x, y));
-            const float electrons = std::clamp(sensor_rgb.at(x, y, channel), 0.0F, sensor.full_well_e);
-            const float adc = electrons / sensor.conversion_gain_e_per_dn + sensor.black_level_dn;
-            // Nonnegative ADC values use half-up, including exact .5 ties.
-            // Split the fractional part: adc + .5 can round a value immediately
-            // below a boundary onto it, or change large integral float values.
-            const float integral = std::floor(adc);
-            const float value = integral + (adc - integral >= 0.5F ? 1.0F : 0.0F);
-            dn.at(x, y) = std::clamp(value, 0.0F, sensor.white_level_dn);
+    parallel_rows(optical.width, optical.height, [&](uint32_t y_begin, uint32_t y_end) {
+        for (uint32_t y = y_begin; y < y_end; ++y) {
+            for (uint32_t x = 0; x < optical.width; ++x) {
+                const uint32_t channel = static_cast<uint32_t>(cfa_channel(sensor.cfa, x, y));
+                const float electrons = std::clamp(sensor_rgb.at(x, y, channel), 0.0F, sensor.full_well_e);
+                const float adc = electrons / sensor.conversion_gain_e_per_dn + sensor.black_level_dn;
+                // Nonnegative ADC values use half-up, including exact .5 ties.
+                // Split the fractional part: adc + .5 can round a value immediately
+                // below a boundary onto it, or change large integral float values.
+                const float integral = std::floor(adc);
+                const float value = integral + (adc - integral >= 0.5F ? 1.0F : 0.0F);
+                dn.at(x, y) = std::clamp(value, 0.0F, sensor.white_level_dn);
+            }
         }
-    }
+    });
     return dn;
 }
 
@@ -427,30 +480,34 @@ Image gaussian_blur(const Image& source, float sigma) {
     const int radius = static_cast<int>(kernel.size() / 2U);
     Image horizontal(source.width, source.height, source.channels);
     Image output(source.width, source.height, source.channels);
-    for (uint32_t y = 0; y < source.height; ++y) {
-        for (uint32_t x = 0; x < source.width; ++x) {
-            for (uint32_t c = 0; c < source.channels; ++c) {
-                float sum = 0.0F;
-                for (int k = -radius; k <= radius; ++k) {
-                    const int sx = mirror_index(static_cast<int>(x) + k, static_cast<int>(source.width));
-                    sum += source.at(static_cast<uint32_t>(sx), y, c) * kernel[static_cast<size_t>(k + radius)];
+    parallel_rows(source.width, source.height, [&](uint32_t y_begin, uint32_t y_end) {
+        for (uint32_t y = y_begin; y < y_end; ++y) {
+            for (uint32_t x = 0; x < source.width; ++x) {
+                for (uint32_t c = 0; c < source.channels; ++c) {
+                    float sum = 0.0F;
+                    for (int k = -radius; k <= radius; ++k) {
+                        const int sx = mirror_index(static_cast<int>(x) + k, static_cast<int>(source.width));
+                        sum += source.at(static_cast<uint32_t>(sx), y, c) * kernel[static_cast<size_t>(k + radius)];
+                    }
+                    horizontal.at(x, y, c) = sum;
                 }
-                horizontal.at(x, y, c) = sum;
             }
         }
-    }
-    for (uint32_t y = 0; y < source.height; ++y) {
-        for (uint32_t x = 0; x < source.width; ++x) {
-            for (uint32_t c = 0; c < source.channels; ++c) {
-                float sum = 0.0F;
-                for (int k = -radius; k <= radius; ++k) {
-                    const int sy = mirror_index(static_cast<int>(y) + k, static_cast<int>(source.height));
-                    sum += horizontal.at(x, static_cast<uint32_t>(sy), c) * kernel[static_cast<size_t>(k + radius)];
+    });
+    parallel_rows(source.width, source.height, [&](uint32_t y_begin, uint32_t y_end) {
+        for (uint32_t y = y_begin; y < y_end; ++y) {
+            for (uint32_t x = 0; x < source.width; ++x) {
+                for (uint32_t c = 0; c < source.channels; ++c) {
+                    float sum = 0.0F;
+                    for (int k = -radius; k <= radius; ++k) {
+                        const int sy = mirror_index(static_cast<int>(y) + k, static_cast<int>(source.height));
+                        sum += horizontal.at(x, static_cast<uint32_t>(sy), c) * kernel[static_cast<size_t>(k + radius)];
+                    }
+                    output.at(x, y, c) = sum;
                 }
-                output.at(x, y, c) = sum;
             }
         }
-    }
+    });
     return output;
 }
 

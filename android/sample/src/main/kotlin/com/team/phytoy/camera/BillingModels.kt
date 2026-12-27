@@ -35,7 +35,25 @@ internal data class BillingSnapshot(
         (productId == StyleProducts.ALL_CAMERAS_PRODUCT_ID && pendingProductIds.isNotEmpty())
     fun canPurchase(productId: String): Boolean = productId in StyleProducts.allProductIds &&
         verificationConfigured && connection == BillingConnection.READY && !busy &&
-        !ownsProduct(productId) && !hasPendingOverlap(productId) && products[productId]?.eligible == true
+        !ownsProduct(productId) && !hasPendingOverlap(productId) && products[productId]?.eligible == true &&
+        !products[productId]?.formattedPrice.isNullOrBlank()
+
+    fun bundleSavingsPercent(): Int? {
+        if (!canPurchase(StyleProducts.ALL_CAMERAS_PRODUCT_ID) ||
+            StyleProducts.productIds.values.any { !canPurchase(it) }) return null
+        val allProduct = products[StyleProducts.ALL_CAMERAS_PRODUCT_ID] ?: return null
+        val allMicros = allProduct.priceAmountMicros?.takeIf { it > 0L } ?: return null
+        val currency = allProduct.currencyCode?.takeIf { it.isNotBlank() } ?: return null
+        val singles = StyleProducts.productIds.values.map { id ->
+            val p = products[id] ?: return null
+            if (p.currencyCode != currency) return null
+            p.priceAmountMicros?.takeIf { it > 0L } ?: return null
+        }
+        if (singles.any { it > Long.MAX_VALUE / 400 }) return null
+        val singleTotal = singles.sum()
+        if (singleTotal <= allMicros) return null
+        return (((singleTotal - allMicros) * 100L) / singleTotal).toInt().takeIf { it in 1..95 }
+    }
 }
 
 internal enum class BillingError {
